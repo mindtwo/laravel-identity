@@ -3,11 +3,13 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use DateTimeImmutable;
+use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\Token\Plain;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
@@ -124,6 +126,17 @@ class RefreshTokenIdTokenTest extends TestCase
         $this->assertSame($originalSid, $refreshedClaims->get('sid'));
     }
 
+    public function test_refreshing_marks_the_oidc_session_as_seen(): void
+    {
+        [$client, $initial] = $this->signIn();
+        $this->travel(10)->days();
+
+        $this->refresh($client, $initial->json('refresh_token'))->assertOk();
+
+        // A refresh is activity, so the session must not look idle to anything that prunes it.
+        $this->assertTrue(OidcSession::query()->sole()->last_seen_at->isToday());
+    }
+
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
@@ -135,5 +148,50 @@ class RefreshTokenIdTokenTest extends TestCase
     {
         parent::defineDatabaseMigrations();
         $this->artisan('passport:keys', ['--force' => true])->run();
+    }
+
+    /**
+     * @return array{Client, TestResponse}
+     */
+    private function signIn(): array
+    {
+        $client = Client::factory()->create([
+            'redirect_uris' => ['https://app.example.com/cb'],
+            'first_party' => true,
+        ]);
+        $user = TestUser::query()->create([
+            'name' => 'Test',
+            'email' => 'test@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+
+        $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
+            'client_id' => $client->getKey(),
+            'redirect_uri' => 'https://app.example.com/cb',
+            'response_type' => 'code',
+            'scope' => 'openid',
+        ]));
+        parse_str((string) parse_url((string) $authResponse->headers->get('Location'), PHP_URL_QUERY), $params);
+
+        $initial = $this->post('/oauth/token', [
+            'grant_type' => 'authorization_code',
+            'client_id' => (string) $client->getKey(),
+            'client_secret' => $client->plainSecret,
+            'redirect_uri' => 'https://app.example.com/cb',
+            'code' => $params['code'],
+        ]);
+
+        return [$client, $initial];
+    }
+
+    private function refresh(Client $client, string $refreshToken): TestResponse
+    {
+        return $this->post('/oauth/token', [
+            'grant_type' => 'refresh_token',
+            'refresh_token' => $refreshToken,
+            'client_id' => (string) $client->getKey(),
+            'client_secret' => $client->plainSecret,
+            'scope' => 'openid',
+        ]);
     }
 }

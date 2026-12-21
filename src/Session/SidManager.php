@@ -55,6 +55,11 @@ class SidManager implements SessionIdResolver
             return null;
         }
 
+        // A refresh is activity: without this, a session kept alive only by refresh tokens
+        // would look idle from its last authorization on.
+        $session->last_seen_at = now();
+        $session->saveQuietly();
+
         return [
             'sid' => $session->id,
             'auth_time' => ($session->auth_time ?? $session->created_at)->getTimestamp(),

@@ -17,7 +17,8 @@ interface SessionIdResolver
     /**
      * Recover the active `sid` and original `auth_time` for a (user, client)
      * pair — used when reissuing an id_token on the refresh_token grant, where
-     * no web session or authorization code is available.
+     * no web session or authorization code is available. Marks the session as
+     * seen, since a refresh is activity.
      *
      * @return array{sid: string, auth_time: int}|null
      */
