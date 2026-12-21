@@ -4,6 +4,7 @@ namespace Mindtwo\LaravelIdentity\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Laravel\Passport\AccessToken;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
@@ -20,9 +21,11 @@ class UserInfoController
     {
         /** @var OAuthenticatable $user */
         $user = $request->user();
-        $token = $request->user()->token();
-        $scopes = $token?->scopes ?? [];
-        $clientId = $token?->client_id;
+        $token = $user->token();
+        // The validated token carries its scopes and client; reading `scopes` or `client_id`
+        // instead would load the token row. A transient (cookie) token carries neither.
+        $scopes = $token instanceof AccessToken ? $token->oauth_scopes : [];
+        $clientId = $token instanceof AccessToken ? $token->oauth_client_id : null;
 
         $client = $clientId !== null ? Passport::clientModel()::query()->find($clientId) : null;
         $subject = $client !== null
