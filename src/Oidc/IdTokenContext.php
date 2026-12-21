@@ -19,7 +19,8 @@ readonly class IdTokenContext
         public array $scopes,
         public DateTimeImmutable $issuedAt,
         public DateTimeImmutable $expiresAt,
-        public DateTimeImmutable $authTime,
+        // Null when the original authentication time is unknown: the claim is then left out.
+        public ?DateTimeImmutable $authTime,
         public array $claims,
         public ?string $nonce,
         public ?string $sid,

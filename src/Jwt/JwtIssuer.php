@@ -2,6 +2,7 @@
 
 namespace Mindtwo\LaravelIdentity\Jwt;
 
+use DateTimeImmutable;
 use Lcobucci\JWT\Encoding\ChainedFormatter;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer;
@@ -35,8 +36,11 @@ class JwtIssuer
             ->permittedFor((string) $context->client->getKey())
             ->relatedTo($context->subject)
             ->issuedAt($context->issuedAt)
-            ->expiresAt($context->expiresAt)
-            ->withClaim('auth_time', $context->authTime->getTimestamp());
+            ->expiresAt($context->expiresAt);
+
+        if ($context->authTime instanceof DateTimeImmutable) {
+            $builder = $builder->withClaim('auth_time', $context->authTime->getTimestamp());
+        }
 
         if ($context->nonce !== null) {
             $builder = $builder->withClaim('nonce', $context->nonce);

@@ -71,10 +71,14 @@ class IdTokenResponseType extends BearerTokenResponse
             $recovered = $this->sidResolver->recover($user, $client);
             $nonce = null;
             $sid = $recovered['sid'] ?? null;
-            $authTimestamp = $recovered['auth_time'] ?? time();
+            // Without a session the original auth_time is unknown; the refresh time would claim
+            // an authentication that never happened, so the claim is left out instead.
+            $authTimestamp = $recovered['auth_time'] ?? null;
         }
 
-        $authTime = new DateTimeImmutable()->setTimestamp($authTimestamp);
+        $authTime = $authTimestamp !== null
+            ? new DateTimeImmutable()->setTimestamp($authTimestamp)
+            : null;
 
         $now = new DateTimeImmutable;
         $lifetime = method_exists($client, 'getIdTokenLifetimeInSeconds')

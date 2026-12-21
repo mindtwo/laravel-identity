@@ -137,6 +137,20 @@ class RefreshTokenIdTokenTest extends TestCase
         $this->assertTrue(OidcSession::query()->sole()->last_seen_at->isToday());
     }
 
+    public function test_refreshed_id_token_leaves_out_auth_time_without_an_oidc_session(): void
+    {
+        [$client, $initial] = $this->signIn();
+        OidcSession::query()->delete();
+
+        $refreshed = $this->refresh($client, $initial->json('refresh_token'));
+
+        // Without the session, the original authentication time is unknown: stamping the refresh
+        // time would claim an authentication that never happened.
+        $claims = (new Parser(new JoseEncoder))->parse($refreshed->json('id_token'))->claims();
+        $this->assertFalse($claims->has('auth_time'));
+        $this->assertFalse($claims->has('sid'));
+    }
+
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
