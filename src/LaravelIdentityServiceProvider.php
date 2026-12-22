@@ -7,6 +7,7 @@ use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
+use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
 use Laravel\Passport\Bridge\AuthCodeRepository as PassportAuthCodeRepository;
 use Laravel\Passport\Bridge\RefreshTokenRepository as PassportRefreshTokenRepository;
 use Laravel\Passport\Http\Controllers\ApproveAuthorizationController as PassportApproveAuthorizationController;
@@ -14,6 +15,7 @@ use Laravel\Passport\Http\Controllers\AuthorizationController as PassportAuthori
 use Laravel\Passport\Http\Controllers\DenyAuthorizationController as PassportDenyAuthorizationController;
 use Laravel\Passport\Passport;
 use Laravel\Passport\Scope;
+use Mindtwo\LaravelIdentity\Bridge\AccessTokenRepository;
 use Mindtwo\LaravelIdentity\Bridge\AuthCodeRepository;
 use Mindtwo\LaravelIdentity\Bridge\RefreshTokenRepository;
 use Mindtwo\LaravelIdentity\Contracts\DiscoveryDocumentBuilder;
@@ -71,6 +73,7 @@ class LaravelIdentityServiceProvider extends PackageServiceProvider
         // Swap Passport's auth code repository so the OIDC nonce reaches the id_token.
         $this->app->bind(PassportAuthCodeRepository::class, AuthCodeRepository::class);
 
+        $this->app->bind(PassportAccessTokenRepository::class, AccessTokenRepository::class);
         $this->app->bind(PassportRefreshTokenRepository::class, RefreshTokenRepository::class);
 
         // Contracts → default implementations. Dedicated keys (EC / rotation) are

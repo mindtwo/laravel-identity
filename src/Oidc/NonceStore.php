@@ -4,6 +4,7 @@ namespace Mindtwo\LaravelIdentity\Oidc;
 
 use DateTimeImmutable;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use League\OAuth2\Server\Exception\OAuthServerException;
 
 class NonceStore
 {
@@ -11,9 +12,6 @@ class NonceStore
 
     /** Default TTL: 10 minutes (auth code lifetime). */
     private const int TTL = 600;
-
-    /** Auth code identifier captured during the current token exchange. */
-    private ?string $currentAuthCodeId = null;
 
     public function __construct(
         private readonly Cache $cache,
@@ -35,31 +33,47 @@ class NonceStore
         ], self::TTL);
     }
 
-    /**
-     * Record the auth code being exchanged so the id_token can resolve its nonce.
-     */
     public function rememberAuthCode(string $authCodeId): void
     {
-        $this->currentAuthCodeId = $authCodeId;
+        request()->attributes->set('identity.auth_code_id', $authCodeId);
     }
 
-    /**
-     * Get auth code previously remembered.
-     */
     public function currentAuthCodeId(): ?string
     {
-        return $this->currentAuthCodeId;
+        return request()->attributes->get('identity.auth_code_id');
+    }
+
+    public function captureAuthCodeContext(): void
+    {
+        $authCodeId = $this->currentAuthCodeId();
+
+        if ($authCodeId === null) {
+            return;
+        }
+
+        $context = $this->cache->get(self::PREFIX.$authCodeId);
+
+        if (! is_array($context) || ! is_int($context['auth_time'] ?? null)) {
+            throw OAuthServerException::serverError('OIDC authorization context unavailable');
+        }
+
+        request()->attributes->set('identity.token_auth_context', $context);
+    }
+
+    public function completeAuthCodeExchange(string $authCodeId): void
+    {
+        if ($this->currentAuthCodeContext() !== null && $this->currentAuthCodeId() === $authCodeId) {
+            $this->cache->forget(self::PREFIX.$authCodeId);
+        }
+
+        request()->attributes->remove('identity.auth_code_id');
     }
 
     /**
-     * Retrieve (and remove) the nonce data bound to the given auth code.
-     *
      * @return array{nonce: ?string, auth_time: int, sid: ?string}|null
      */
-    public function pull(string $authCodeId): ?array
+    public function currentAuthCodeContext(): ?array
     {
-        $key = self::PREFIX.$authCodeId;
-
-        return $this->cache->pull($key);
+        return request()->attributes->get('identity.token_auth_context');
     }
 }

@@ -63,14 +63,13 @@ class IdTokenResponseType extends BearerTokenResponse
             return [];
         }
 
-        $authCodeId = $this->nonceStore->currentAuthCodeId();
-        $nonceData = $authCodeId !== null ? $this->nonceStore->pull($authCodeId) : null;
+        $nonceData = $this->nonceStore->currentAuthCodeContext();
 
         if ($nonceData !== null) {
             // Authorization code grant: nonce, sid and auth_time were bound to the code.
             $nonce = $nonceData['nonce'] ?? null;
             $sid = $nonceData['sid'] ?? null;
-            $authTimestamp = $nonceData['auth_time'] ?? time();
+            $authTimestamp = $nonceData['auth_time'];
 
             if ($sid !== null && isset($this->refreshToken)) {
                 Passport::refreshToken()->newQuery()
