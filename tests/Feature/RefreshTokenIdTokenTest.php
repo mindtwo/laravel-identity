@@ -194,14 +194,14 @@ final class RefreshTokenIdTokenTest extends TestCase
         $this->assertSame($secondClaims->get('auth_time'), $this->idTokenClaims($secondRefresh)->get('auth_time'));
     }
 
-    public function test_refreshing_keeps_session_claims_after_passport_purges_the_access_token(): void
+    public function test_refreshing_keeps_session_claims_without_the_original_access_token(): void
     {
         [$client, $initial] = $this->signIn();
         $initialClaims = $this->idTokenClaims($initial);
         $originalSession = OidcSession::query()->sole();
 
-        Passport::token()->newQuery()->update(['expires_at' => now()->subDay()]);
-        $this->artisan('passport:purge', ['--expired' => true, '--hours' => 0])->assertSuccessful();
+        // Passport versions differ in whether they purge access tokens with active refresh tokens.
+        Passport::token()->newQuery()->sole()->delete();
         $this->assertFalse(Passport::token()->newQuery()->exists());
         $this->assertTrue(Passport::refreshToken()->newQuery()->exists());
 
