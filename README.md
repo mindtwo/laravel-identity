@@ -208,9 +208,13 @@ Identity::endSessionView('auth.logout-confirm');
 
 First-party clients (see [First-party clients](#first-party-clients)) skip confirmation.
 
-The web session usually expires long before the refresh tokens. Without one, an `id_token_hint` from a first-party 
-client still logs the user out, as long as the session named by its `sid` is active: the logout listeners run and all 
-of the user's sessions end. In every other case the request only redirects.
+A valid first-party `id_token_hint` can trigger logout after the Laravel web session expires if its `sid` still
+identifies an active OIDC session for that client. Without a web session, other valid requests redirect to the
+registered post-logout URI if supplied, or to the application home page.
+
+When logout runs, the package revokes the user's OIDC sessions and invalidates the Laravel session attached to
+the request. Other Laravel browser sessions can remain signed in. To revoke Passport access and refresh tokens
+before the redirect, [register a synchronous logout listener](#events).
 
 Instead of a view name you can pass a closure. It receives the same data and may return a view name, a 
 response, or any `Responsable` — so the screen can be an Inertia page, just like `Passport::authorizationView()`:
