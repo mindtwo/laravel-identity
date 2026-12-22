@@ -207,6 +207,10 @@ Identity::endSessionView('auth.logout-confirm');
 
 First-party clients (see [First-party clients](#first-party-clients)) skip confirmation.
 
+The web session usually expires long before the refresh tokens. Without one, an `id_token_hint` from a first-party 
+client still logs the user out, as long as the session named by its `sid` is active: the logout listeners run and all 
+of the user's sessions end. In every other case the request only redirects.
+
 Instead of a view name you can pass a closure. It receives the same data and may return a view name, a 
 response, or any `Responsable` — so the screen can be an Inertia page, just like `Passport::authorizationView()`:
 

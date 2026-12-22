@@ -100,6 +100,7 @@ class RpInitiatedLogoutValidator
             subject: (string) $sub,
             postLogoutRedirectUri: $resolvedRedirectUri,
             state: $state,
+            sid: $claims->get('sid'),
         );
     }
 
