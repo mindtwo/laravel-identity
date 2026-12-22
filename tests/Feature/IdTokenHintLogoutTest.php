@@ -14,7 +14,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 use Mockery\MockInterface;
 
-class IdTokenHintLogoutTest extends TestCase
+final class IdTokenHintLogoutTest extends TestCase
 {
     public function test_logout_accepts_id_token_hint_for_a_pairwise_client(): void
     {
@@ -50,17 +50,29 @@ class IdTokenHintLogoutTest extends TestCase
 
         $this->assertNotNull($idToken);
 
-        // The id_token sub is a pairwise pseudonym; logout must still match the user.
-        $response = $this->actingAs($user)->post(route('identity.end_session'), [
+        $parameters = [
+            'client_id' => (string) $client->getKey(),
             'id_token_hint' => $idToken,
             'post_logout_redirect_uri' => 'https://app.example.com/bye',
             'state' => 'xyz',
-        ]);
+        ];
 
-        $response->assertRedirect();
-        $location = (string) $response->headers->get('Location');
-        $this->assertStringStartsWith('https://app.example.com/bye', $location);
-        $this->assertStringContainsString('state=xyz', $location);
+        Event::fake([UserLoggedOut::class]);
+        $this->get(route('identity.end_session', $parameters))
+            ->assertOk()
+            ->assertSee('Confirm sign-out')
+            ->assertSee('name="client_id" value="'.$client->getKey().'"', false)
+            ->assertSee('name="id_token_hint" value="'.$idToken.'"', false)
+            ->assertSee('name="post_logout_redirect_uri" value="https://app.example.com/bye"', false)
+            ->assertSee('name="state" value="xyz"', false);
+
+        Event::assertNotDispatched(UserLoggedOut::class);
+        $this->assertAuthenticatedAs($user);
+        $this->assertNull(OidcSession::query()->sole()->revoked_at);
+
+        $this->post(route('identity.end_session.confirm'), $parameters)
+            ->assertRedirect('https://app.example.com/bye?state=xyz');
+        Event::assertDispatchedOnce(UserLoggedOut::class);
     }
 
     public function test_logout_without_a_web_session_revokes_oidc_sessions_and_runs_the_listener(): void
@@ -126,7 +138,7 @@ class IdTokenHintLogoutTest extends TestCase
         $client = $this->createClient();
         $user = $this->createUser();
         $idToken = $this->issueIdToken($client, $user);
-        $this->get(route('identity.end_session', ['id_token_hint' => $idToken]));
+        $this->post(route('identity.end_session.confirm'), ['id_token_hint' => $idToken])->assertRedirect('/');
         $this->endWebSession();
 
         // The user has signed in again since: a hint from an old URL or log must not end the new session.
@@ -151,11 +163,28 @@ class IdTokenHintLogoutTest extends TestCase
 
         $this->get(route('identity.end_session', ['id_token_hint' => $idToken]))->assertRedirect('/');
 
-        // Naming a first-party client doesn't help: the token still belongs to the other one.
-        $this->get(route('identity.end_session', [
+        Event::assertNotDispatched(UserLoggedOut::class);
+        $this->assertNull(OidcSession::query()->sole()->revoked_at);
+    }
+
+    public function test_logout_rejects_a_client_outside_the_id_token_audience(): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $user = $this->createUser();
+        $client = $this->createClient();
+        $idToken = $this->issueIdToken($client, $user);
+        $client->forceFill(['first_party' => false])->save();
+        $parameters = [
             'id_token_hint' => $idToken,
-            'client_id' => $this->createClient()->getKey(),
-        ]))->assertRedirect('/');
+            'client_id' => (string) $this->createClient()->getKey(),
+        ];
+
+        $this->get(route('identity.end_session', $parameters))->assertBadRequest();
+        $this->post(route('identity.end_session.confirm'), $parameters)->assertBadRequest();
+        $this->assertAuthenticatedAs($user);
+
+        $this->endWebSession();
+        $this->get(route('identity.end_session', $parameters))->assertBadRequest();
 
         Event::assertNotDispatched(UserLoggedOut::class);
         $this->assertNull(OidcSession::query()->sole()->revoked_at);

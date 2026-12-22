@@ -220,16 +220,20 @@ The ID token is added to the standard Passport token response (`/oauth/token`) w
 Send the user to `identity.end_session` with an `id_token_hint` (or `client_id`), optional 
 `post_logout_redirect_uri` (must be registered on the client) and `state`. The subject in `id_token_hint` is 
 matched against the current user through the same subject resolver used at issuance, so pairwise subjects work correctly.
+If you send both `id_token_hint` and `client_id`, the ID token's audience must include that client.
 
-Non-first-party clients are shown a confirmation screen. Register the view:
+A signed-in browser visiting `GET /oauth/logout` sees a confirmation screen, including for
+[first-party clients](#first-party-clients). Visiting the page leaves the session active. The confirmation form
+submits a CSRF-protected POST to `identity.end_session.confirm`.
+
+The package provides a default confirmation page for both local and RP-initiated logout. To customize the
+RP-initiated confirmation page, register a view:
 
 ```php
 // AppServiceProvider::boot()
 Identity::endSessionView('auth.logout-confirm');
 // receives ['client' => Client, 'request' => LogoutRequest, 'state' => ?string]
 ```
-
-First-party clients (see [First-party clients](#first-party-clients)) skip confirmation.
 
 A valid first-party `id_token_hint` can trigger logout after the Laravel web session expires if its `sid` still
 identifies an active OIDC session for that client. Without a web session, other valid requests redirect to the
@@ -252,10 +256,9 @@ Identity::endSessionView(fn (array $data) => Inertia::render('Auth/LogoutConfirm
 ]));
 ```
 
-The confirmation form POSTs those parameters back to `route('identity.end_session.confirm')`. Submit it as a 
-**native form** (including the CSRF token), not via Inertia's `router.post()`: the response is either a redirect 
-to the RP's external `post_logout_redirect_uri` or the front-channel logout page, neither of which an Inertia 
-XHR visit can follow.
+Submit a custom confirmation form as a **native POST form** to `route('identity.end_session.confirm')`, including
+the CSRF token and the logout parameters. A native form lets the browser follow the external RP redirect or
+display the front-channel logout page.
 
 ### Front-Channel Logout
 
@@ -348,7 +351,7 @@ issued tokens keep verifying:
 
 ## First-party clients
 
-A client is treated as first-party (and skips the consent screen and logout confirmation) when either:
+A client is treated as first-party and skips the authorization consent screen when either:
 
 - a resolver registered via `Identity::firstPartyClientResolver()` returns `true`, or
 - the client model uses `HasOidcMetadata` and its `first_party` column is `true`.

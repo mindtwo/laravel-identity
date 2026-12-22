@@ -19,7 +19,6 @@ use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\LogoutRequest;
 use Mindtwo\LaravelIdentity\Logout\RpInitiatedLogoutValidator;
 use Mindtwo\LaravelIdentity\Oidc\UserProvider;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -40,10 +39,6 @@ class EndSessionController
         private readonly StatefulGuard $guard,
     ) {}
 
-    /**
-     * GET: show the confirmation screen for a non-first-party client, otherwise
-     * proceed to log out.
-     */
     public function show(EndSessionRequest $request): Response
     {
         $user = $this->guard->user();
@@ -52,20 +47,13 @@ class EndSessionController
             return $this->redirectWithoutSession($request);
         }
 
-        if (! $this->hasRpContext($request)) {
-            return $this->endSession($request, $user, client: null, redirectUri: null, state: null);
+        $logout = $this->hasRpContext($request) ? $this->validatedRequest($request) : null;
+
+        if ($logout instanceof LogoutRequest) {
+            $this->assertSubjectMatchesUser($user, $logout);
         }
 
-        $logout = $this->validatedRequest($request);
-        $this->assertSubjectMatchesUser($user, $logout);
-
-        // RP-Initiated Logout §6: confirm with the End-User before logging out,
-        // unless the client is trusted (first-party).
-        if (! Identity::clientIsFirstParty($logout->client)) {
-            return $this->confirmationScreen($request, $logout);
-        }
-
-        return $this->endSession($request, $user, $logout->client, $logout->postLogoutRedirectUri, $logout->state);
+        return $this->confirmationScreen($request, $logout);
     }
 
     /**
@@ -145,20 +133,14 @@ class EndSessionController
         }
     }
 
-    private function confirmationScreen(EndSessionRequest $request, LogoutRequest $logout): Response
+    private function confirmationScreen(EndSessionRequest $request, ?LogoutRequest $logout): Response
     {
-        $view = Identity::$endSessionView;
-
-        if ($view === null) {
-            throw new RuntimeException(
-                'Register a logout confirmation view via Identity::endSessionView() in your AppServiceProvider.',
-            );
-        }
+        $view = ($logout instanceof LogoutRequest ? Identity::$endSessionView : null) ?? 'identity::logout-confirm';
 
         return new ViewResponse($view, [
-            'client' => $logout->client,
+            'client' => $logout?->client,
             'request' => $logout,
-            'state' => $logout->state,
+            'state' => $logout?->state,
         ])->toResponse($request);
     }
 

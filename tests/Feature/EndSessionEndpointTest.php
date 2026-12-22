@@ -3,13 +3,17 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
+use Mindtwo\LaravelIdentity\Events\UserLoggedOut;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
 
-class EndSessionEndpointTest extends TestCase
+final class EndSessionEndpointTest extends TestCase
 {
     public function test_logout_without_session_is_reachable_and_not_forced_to_login(): void
     {
@@ -17,6 +21,56 @@ class EndSessionEndpointTest extends TestCase
         $response = $this->get(route('identity.end_session'));
 
         $response->assertRedirect('/');
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_signed_in_logout_requires_confirmation_and_a_csrf_token(bool $firstParty): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $client = Client::factory()->create(['first_party' => true]);
+        $user = TestUser::query()->create([
+            'name' => 'Test',
+            'email' => 'test@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+        $session = OidcSession::query()->create([
+            'user_id' => $user->getAuthIdentifier(),
+            'client_id' => (string) $client->getKey(),
+            'laravel_session_id' => 'sess-1',
+            'created_at' => now(),
+            'last_seen_at' => now(),
+        ]);
+        $parameters = $firstParty ? ['client_id' => (string) $client->getKey()] : [];
+
+        $this->actingAs($user)->get(route('identity.end_session', $parameters))
+            ->assertOk()
+            ->assertSee('Confirm sign-out')
+            ->assertSee('name="_token"', false);
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertNull($session->refresh()->revoked_at);
+        Event::assertNotDispatched(UserLoggedOut::class);
+
+        $this->app->instance('env', 'production');
+
+        try {
+            $this->post(route('identity.end_session.confirm'), $parameters)->assertStatus(419);
+            $this->assertAuthenticatedAs($user);
+            $this->assertNull($session->refresh()->revoked_at);
+            Event::assertNotDispatched(UserLoggedOut::class);
+
+            $this->post(route('identity.end_session.confirm'), [
+                ...$parameters,
+                '_token' => session()->token(),
+            ])->assertRedirect('/');
+        } finally {
+            $this->app->instance('env', 'testing');
+        }
+
+        $this->assertGuest();
+        $this->assertNotNull($session->refresh()->revoked_at);
+        Event::assertDispatchedOnce(UserLoggedOut::class);
     }
 
     public function test_logout_without_session_honors_registered_post_logout_redirect_uri(): void
@@ -72,7 +126,7 @@ class EndSessionEndpointTest extends TestCase
         // Authenticated by the recaller cookie alone, like a returning browser.
         $response = $this
             ->withCookie($recaller, $user->getAuthIdentifier().'|remember-me|'.$user->getAuthPassword())
-            ->get(route('identity.end_session', ['client_id' => (string) $client->getKey()]));
+            ->post(route('identity.end_session.confirm'), ['client_id' => (string) $client->getKey()]);
 
         $response->assertRedirect();
         $response->assertCookieExpired($recaller);
