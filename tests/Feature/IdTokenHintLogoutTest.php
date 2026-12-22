@@ -5,6 +5,7 @@ namespace Mindtwo\LaravelIdentity\Tests\Feature;
 use Illuminate\Support\Facades\Event;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
+use Mindtwo\LaravelIdentity\Contracts\LogoutEventListener;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Events\UserLoggedOut;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
@@ -62,13 +63,21 @@ class IdTokenHintLogoutTest extends TestCase
         $this->assertStringContainsString('state=xyz', $location);
     }
 
-    public function test_logout_without_a_web_session_ends_the_session_of_the_id_token_hint(): void
+    public function test_logout_without_a_web_session_revokes_oidc_sessions_and_runs_the_listener(): void
     {
         Event::fake([UserLoggedOut::class]);
         $client = $this->createClient();
         $user = $this->createUser();
         $idToken = $this->issueIdToken($client, $user);
+        $this->issueIdToken($this->createClient(), $user);
+        $this->assertSame(2, OidcSession::query()->whereNull('revoked_at')->count());
         $this->endWebSession();
+
+        $matchesLogout = fn (UserLoggedOut $event): bool => $user->is($event->user)
+            && $client->is($event->initiatingClient);
+        $listener = $this->mock(LogoutEventListener::class);
+        $listener->shouldReceive('handle')->once()->withArgs($matchesLogout);
+        $this->app->tag(LogoutEventListener::class, 'identity.logout_listeners');
 
         $this->get(route('identity.end_session', [
             'id_token_hint' => $idToken,
@@ -77,11 +86,8 @@ class IdTokenHintLogoutTest extends TestCase
         ]))->assertRedirect('https://app.example.com/bye?state=xyz');
 
         Event::assertDispatchedOnce(UserLoggedOut::class);
-        Event::assertDispatched(
-            UserLoggedOut::class,
-            fn (UserLoggedOut $event): bool => $user->is($event->user) && $client->is($event->initiatingClient),
-        );
-        $this->assertNotNull(OidcSession::query()->sole()->revoked_at);
+        Event::assertDispatched(UserLoggedOut::class, $matchesLogout);
+        $this->assertSame(2, OidcSession::query()->whereNotNull('revoked_at')->count());
     }
 
     public function test_logout_without_a_web_session_resolves_the_owner_through_the_configured_resolver(): void

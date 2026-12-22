@@ -85,6 +85,8 @@ php artisan vendor:publish --tag=identity-config
   above. It adds `oidc_session_id` and `oidc_auth_time` to Passport's refresh token table; without it, the token endpoint fails.
 - Tokens issued before the upgrade have no linked session. Their refreshed ID tokens leave out `sid` and
   `auth_time` until the user signs in again.
+- `IdTokenContext::$authTime` can be `null` when the original authentication time is unknown. Update
+  `IdTokenIssued` listeners to handle that value before using the timestamp.
 - If you bind a custom `SessionIdResolver`, update `recover()` to take the `sid` instead of the user and client.
   Implement `findActiveSessionUserId(string $sid, Client $client): int|string|null` for logout without a web session.
   Return the owner ID for an active session of that client, or `null` if it is missing, revoked, or belongs to another client.
