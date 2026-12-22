@@ -11,7 +11,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class NonceFlowTest extends TestCase
+final class NonceFlowTest extends TestCase
 {
     public function test_nonce_from_authorization_request_is_embedded_in_id_token(): void
     {
@@ -52,7 +52,7 @@ class NonceFlowTest extends TestCase
         $idToken = $tokenResponse->json('id_token');
         $this->assertNotNull($idToken, 'Response did not include an id_token.');
 
-        $parsed = (new Parser(new JoseEncoder))->parse($idToken);
+        $parsed = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $parsed);
         $this->assertSame('n-0S6_WzA2Mj', $parsed->claims()->get('nonce'));
         $this->assertSame((string) $user->getAuthIdentifier(), $parsed->claims()->get('sub'));

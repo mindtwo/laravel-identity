@@ -86,7 +86,7 @@ class LaravelIdentityServiceProvider extends PackageServiceProvider
         $this->app->singleton(JwtIssuer::class);
         $this->app->singleton(JwtValidator::class);
         $this->app->singleton(JwksBuilder::class);
-        $this->app->singleton(NonceStore::class, fn ($app) => new NonceStore($app->make(Cache::class)));
+        $this->app->singleton(NonceStore::class, fn ($app): NonceStore => new NonceStore($app->make(Cache::class)));
         $this->app->singleton(ClaimAggregator::class);
         $this->app->singleton(UserProvider::class);
         $this->app->singleton(FrontChannelOrchestrator::class);

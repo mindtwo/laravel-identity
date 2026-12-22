@@ -11,7 +11,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class IdTokenSigningAlgorithmTest extends TestCase
+final class IdTokenSigningAlgorithmTest extends TestCase
 {
     public function test_id_token_is_signed_with_the_clients_requested_algorithm(): void
     {
@@ -45,7 +45,7 @@ class IdTokenSigningAlgorithmTest extends TestCase
         ])->json('id_token');
 
         $this->assertNotNull($idToken);
-        $parsed = (new Parser(new JoseEncoder))->parse($idToken);
+        $parsed = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $parsed);
         $this->assertSame('RS512', $parsed->headers()->get('alg'));
     }

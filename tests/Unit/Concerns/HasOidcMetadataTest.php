@@ -7,7 +7,7 @@ use Mindtwo\LaravelIdentity\Oidc\SubjectType;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class HasOidcMetadataTest extends TestCase
+final class HasOidcMetadataTest extends TestCase
 {
     public function test_defaults_are_correct(): void
     {
@@ -20,7 +20,7 @@ class HasOidcMetadataTest extends TestCase
         $this->assertSame([], $client->getPostLogoutRedirectUris());
         $this->assertNull($client->getFrontchannelLogoutUri());
         $this->assertNull($client->getSectorIdentifierUri());
-        $this->assertSame((int) config('identity.id_token_lifetime', 3600), $client->getIdTokenLifetimeInSeconds());
+        $this->assertSame((int) config('identity.id_token_lifetime', 3_600), $client->getIdTokenLifetimeInSeconds());
     }
 
     public function test_post_logout_redirect_uri_exact_match(): void
@@ -53,8 +53,8 @@ class HasOidcMetadataTest extends TestCase
     public function test_id_token_lifetime_uses_client_value_when_set(): void
     {
         $client = new TestClient;
-        $client->id_token_lifetime = 7200;
+        $client->id_token_lifetime = 7_200;
 
-        $this->assertSame(7200, $client->getIdTokenLifetimeInSeconds());
+        $this->assertSame(7_200, $client->getIdTokenLifetimeInSeconds());
     }
 }

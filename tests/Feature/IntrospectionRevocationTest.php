@@ -12,7 +12,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class IntrospectionRevocationTest extends TestCase
+final class IntrospectionRevocationTest extends TestCase
 {
     public function test_revoked_token_is_reported_inactive(): void
     {
@@ -86,7 +86,7 @@ class IntrospectionRevocationTest extends TestCase
 
     private function jti(string $accessToken): string
     {
-        $parsed = (new Parser(new JoseEncoder))->parse($accessToken);
+        $parsed = new Parser(new JoseEncoder)->parse($accessToken);
         \assert($parsed instanceof Plain);
 
         return (string) $parsed->claims()->get(RegisteredClaims::ID);

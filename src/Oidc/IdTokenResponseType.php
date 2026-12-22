@@ -7,6 +7,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
+use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\ResponseTypes\BearerTokenResponse;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
@@ -31,7 +32,10 @@ class IdTokenResponseType extends BearerTokenResponse
      */
     protected function getExtraParams(AccessTokenEntityInterface $accessToken): array
     {
-        $scopes = array_map(fn ($scope) => $scope->getIdentifier(), $accessToken->getScopes());
+        $scopes = array_map(
+            fn (ScopeEntityInterface $scope): string => $scope->getIdentifier(),
+            $accessToken->getScopes(),
+        );
 
         if (! in_array('openid', $scopes, strict: true)) {
             // A refresh with fewer scopes still counts as session activity.
@@ -46,10 +50,9 @@ class IdTokenResponseType extends BearerTokenResponse
             return [];
         }
 
-        /** @var OAuthenticatable|null $user */
         $user = $this->userProvider->findById($userIdentifier);
 
-        if ($user === null) {
+        if (! $user instanceof OAuthenticatable) {
             return [];
         }
 
@@ -72,7 +75,10 @@ class IdTokenResponseType extends BearerTokenResponse
             if ($sid !== null && isset($this->refreshToken)) {
                 Passport::refreshToken()->newQuery()
                     ->whereKey($this->refreshToken->getIdentifier())
-                    ->update(['oidc_session_id' => $sid, 'oidc_auth_time' => $authTimestamp]);
+                    ->update([
+                        'oidc_session_id' => $sid,
+                        'oidc_auth_time' => $authTimestamp,
+                    ]);
             }
         } else {
             $recovered = $this->recoverRefreshSession();
@@ -88,7 +94,7 @@ class IdTokenResponseType extends BearerTokenResponse
         $now = new DateTimeImmutable;
         $lifetime = method_exists($client, 'getIdTokenLifetimeInSeconds')
             ? $client->getIdTokenLifetimeInSeconds()
-            : (int) config('identity.id_token_lifetime', 3600);
+            : (int) config('identity.id_token_lifetime', 3_600);
         $expiresAt = $now->modify("+{$lifetime} seconds");
 
         $algorithm = method_exists($client, 'getIdTokenSigningAlgorithm')

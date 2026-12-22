@@ -10,8 +10,8 @@ use Mindtwo\LaravelIdentity\Jwt\Algorithm;
 readonly class IdTokenContext
 {
     /**
-     * @param array<string, mixed> $claims
      * @param list<string> $scopes
+     * @param array<string, mixed> $claims
      */
     public function __construct(
         public OAuthenticatable $user,

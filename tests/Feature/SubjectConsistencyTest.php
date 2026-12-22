@@ -11,7 +11,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class SubjectConsistencyTest extends TestCase
+final class SubjectConsistencyTest extends TestCase
 {
     public function test_userinfo_sub_matches_id_token_sub_for_a_pairwise_client(): void
     {
@@ -24,7 +24,7 @@ class SubjectConsistencyTest extends TestCase
 
         [$accessToken, $idToken] = $this->tokensFor($client, $user);
 
-        $idSub = (new Parser(new JoseEncoder))->parse($idToken);
+        $idSub = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $idSub);
         $pairwiseSub = $idSub->claims()->get('sub');
 

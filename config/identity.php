@@ -21,7 +21,7 @@ return [
     | may override this via the `id_token_lifetime` column.
     |
     */
-    'id_token_lifetime' => 3600,
+    'id_token_lifetime' => 3_600,
 
     /*
     |--------------------------------------------------------------------------
@@ -32,7 +32,7 @@ return [
     | document. Set to 0 to disable caching.
     |
     */
-    'discovery_cache_ttl' => 3600,
+    'discovery_cache_ttl' => 3_600,
 
     /*
     |--------------------------------------------------------------------------

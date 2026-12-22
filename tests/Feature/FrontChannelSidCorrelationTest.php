@@ -11,7 +11,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class FrontChannelSidCorrelationTest extends TestCase
+final class FrontChannelSidCorrelationTest extends TestCase
 {
     public function test_id_token_sid_matches_the_front_channel_logout_iframe_sid(): void
     {
@@ -45,7 +45,7 @@ class FrontChannelSidCorrelationTest extends TestCase
             'code' => $params['code'],
         ])->json('id_token');
 
-        $parsed = (new Parser(new JoseEncoder))->parse($idToken);
+        $parsed = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $parsed);
         $sid = $parsed->claims()->get('sid');
         $this->assertNotEmpty($sid, 'id_token should carry a sid for a session-aware client.');

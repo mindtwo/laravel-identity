@@ -26,10 +26,10 @@ class FrontChannelLogoutController
 
         $view = Identity::$frontChannelLogoutLayout ?? 'identity::front-channel-logout';
 
-        return (new ViewResponse($view, [
+        return new ViewResponse($view, [
             'iframeUrls' => $iframeUrls,
             'redirectUri' => $redirectUri,
-        ]))->toResponse($request);
+        ])->toResponse($request);
     }
 
     /**

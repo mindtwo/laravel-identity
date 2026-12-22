@@ -34,7 +34,7 @@ class RpInitiatedLogoutValidator
             return $this->validateWithToken($idTokenHint, $postLogoutRedirectUri, $state, $clientIdParam);
         }
 
-        return $this->validateWithClientId((string) $clientIdParam, $postLogoutRedirectUri, $state);
+        return $this->validateWithClientId($clientIdParam, $postLogoutRedirectUri, $state);
     }
 
     /**

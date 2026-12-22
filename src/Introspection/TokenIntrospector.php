@@ -134,6 +134,6 @@ readonly class TokenIntrospector
             }
         }
 
-        return array_filter($payload, fn ($v) => $v !== null);
+        return array_filter($payload, fn ($v): bool => $v !== null);
     }
 }

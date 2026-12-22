@@ -16,7 +16,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class RefreshTokenIdTokenTest extends TestCase
+final class RefreshTokenIdTokenTest extends TestCase
 {
     public function test_refreshing_an_openid_token_reissues_an_id_token(): void
     {
@@ -62,7 +62,7 @@ class RefreshTokenIdTokenTest extends TestCase
         $idToken = $refreshed->json('id_token');
         $this->assertNotNull($idToken, 'Refreshed response should include a new id_token.');
 
-        $parsed = (new Parser(new JoseEncoder))->parse($idToken);
+        $parsed = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $parsed);
         $this->assertSame((string) $user->getAuthIdentifier(), $parsed->claims()->get('sub'));
     }
@@ -103,7 +103,7 @@ class RefreshTokenIdTokenTest extends TestCase
             'code' => $params['code'],
         ]);
 
-        $initialClaims = (new Parser(new JoseEncoder))->parse($initial->json('id_token'))->claims();
+        $initialClaims = new Parser(new JoseEncoder)->parse($initial->json('id_token'))->claims();
         $this->assertSame($originalAuthTime->getTimestamp(), $initialClaims->get('auth_time'));
         $originalSid = $initialClaims->get('sid');
         $this->assertNotEmpty($originalSid);
@@ -116,7 +116,7 @@ class RefreshTokenIdTokenTest extends TestCase
             'scope' => 'openid',
         ]);
 
-        $refreshedClaims = (new Parser(new JoseEncoder))->parse($refreshed->json('id_token'))->claims();
+        $refreshedClaims = new Parser(new JoseEncoder)->parse($refreshed->json('id_token'))->claims();
 
         // Core 1.0 §12.2: auth_time MUST be the original authentication time, and
         // the session identifier MUST stay correlated for front-channel logout.
@@ -285,7 +285,7 @@ class RefreshTokenIdTokenTest extends TestCase
 
     private function idTokenClaims(TestResponse $response): DataSet
     {
-        $token = (new Parser(new JoseEncoder))->parse($response->json('id_token'));
+        $token = new Parser(new JoseEncoder)->parse($response->json('id_token'));
         $this->assertInstanceOf(Plain::class, $token);
 
         return $token->claims();

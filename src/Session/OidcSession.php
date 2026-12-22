@@ -7,14 +7,14 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * @property string $id The `sid` claim value.
- * @property string|int $user_id
- * @property string $client_id
- * @property string $laravel_session_id
  * @property Carbon|null $auth_time
+ * @property string $client_id
  * @property Carbon $created_at
+ * @property string $id The `sid` claim value.
+ * @property string $laravel_session_id
  * @property Carbon $last_seen_at
  * @property Carbon|null $revoked_at
+ * @property string|int $user_id
  */
 class OidcSession extends Model
 {

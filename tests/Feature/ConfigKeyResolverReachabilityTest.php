@@ -6,7 +6,7 @@ use Mindtwo\LaravelIdentity\Contracts\KeyResolver;
 use Mindtwo\LaravelIdentity\Jwt\KeyResolvers\ConfigKeyResolver;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class ConfigKeyResolverReachabilityTest extends TestCase
+final class ConfigKeyResolverReachabilityTest extends TestCase
 {
     private static string $publicKey = '';
 
@@ -46,7 +46,7 @@ class ConfigKeyResolverReachabilityTest extends TestCase
     private function generateRsaKeypair(): array
     {
         $resource = openssl_pkey_new([
-            'private_key_bits' => 2048,
+            'private_key_bits' => 2_048,
             'private_key_type' => OPENSSL_KEYTYPE_RSA,
         ]);
 

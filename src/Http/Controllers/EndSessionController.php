@@ -140,11 +140,11 @@ class EndSessionController
             );
         }
 
-        return (new ViewResponse($view, [
+        return new ViewResponse($view, [
             'client' => $logout->client,
             'request' => $logout,
             'state' => $logout->state,
-        ]))->toResponse($request);
+        ])->toResponse($request);
     }
 
     /**
@@ -201,10 +201,10 @@ class EndSessionController
     {
         $view = Identity::$frontChannelLogoutLayout ?? 'identity::front-channel-logout';
 
-        return (new ViewResponse($view, [
+        return new ViewResponse($view, [
             'iframeUrls' => $iframeUrls,
             'redirectUri' => $redirectUri,
-        ]))->toResponse($request);
+        ])->toResponse($request);
     }
 
     /**
