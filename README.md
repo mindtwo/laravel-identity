@@ -85,8 +85,9 @@ php artisan vendor:publish --tag=identity-config
   above. It adds `oidc_session_id` and `oidc_auth_time` to Passport's refresh token table; without it, the token endpoint fails.
 - Tokens issued before the upgrade have no linked session. Their refreshed ID tokens leave out `sid` and
   `auth_time` until the user signs in again.
-- `SessionIdResolver::recover()` now takes the `sid` instead of the user and client. This only matters if you bind
-  your own resolver.
+- If you bind a custom `SessionIdResolver`, update `recover()` to take the `sid` instead of the user and client.
+  Implement `findActiveSessionUserId(string $sid, Client $client): int|string|null` for logout without a web session.
+  Return the owner ID for an active session of that client, or `null` if it is missing, revoked, or belongs to another client.
 
 ## Quick start
 
@@ -352,7 +353,7 @@ models, all client/user lookups go through `Passport::clientModel()` and the con
 | `KeyResolver` | `PassportKeyResolver` / `ConfigKeyResolver` | Signing key material + JWKS |
 | `SubjectIdentifierResolver` | `ClientAwareSubjectResolver` | The `sub` claim |
 | `ScopeRegistrar` | `StandardScopeRegistrar` | Scope → claim mapping |
-| `SessionIdResolver` | `SidManager` | `sid` issuance and revocation |
+| `SessionIdResolver` | `SidManager` | `sid` issuance, recovery, owner lookup, and revocation |
 | `DiscoveryDocumentBuilder` | `DefaultDiscoveryBuilder` | The discovery document |
 
 To add a custom scope and the claims it grants, call `Identity::registerScope()` from

@@ -5,11 +5,13 @@ namespace Mindtwo\LaravelIdentity\Tests\Feature;
 use Illuminate\Support\Facades\Event;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
+use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Events\UserLoggedOut;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
+use Mockery\MockInterface;
 
 class IdTokenHintLogoutTest extends TestCase
 {
@@ -80,6 +82,37 @@ class IdTokenHintLogoutTest extends TestCase
             fn (UserLoggedOut $event): bool => $user->is($event->user) && $client->is($event->initiatingClient),
         );
         $this->assertNotNull(OidcSession::query()->sole()->revoked_at);
+    }
+
+    public function test_logout_without_a_web_session_resolves_the_owner_through_the_configured_resolver(): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $sid = 'custom-session';
+
+        $this->mock(SessionIdResolver::class, function (MockInterface $mock) use ($client, $user, $sid): void {
+            $mock->shouldReceive('forCurrentRequest')->once()->andReturn($sid);
+            $mock->shouldReceive('findActiveSessionUserId')
+                ->once()
+                ->withArgs(fn (string $id, Client $hintClient): bool => $id === $sid && $client->is($hintClient))
+                ->andReturn($user->getKey());
+            $mock->shouldReceive('invalidate')->once()->withArgs(fn (TestUser $owner): bool => $user->is($owner));
+        });
+
+        $idToken = $this->issueIdToken($client, $user);
+        $this->assertFalse(OidcSession::query()->exists());
+        $this->endWebSession();
+
+        $this->get(route('identity.end_session', [
+            'id_token_hint' => $idToken,
+            'post_logout_redirect_uri' => 'https://app.example.com/bye',
+        ]))->assertRedirect('https://app.example.com/bye');
+
+        Event::assertDispatched(
+            UserLoggedOut::class,
+            fn (UserLoggedOut $event): bool => $user->is($event->user) && $client->is($event->initiatingClient),
+        );
     }
 
     public function test_an_id_token_hint_of_an_ended_session_logs_nobody_out(): void

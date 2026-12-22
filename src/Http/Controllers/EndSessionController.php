@@ -19,7 +19,6 @@ use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\LogoutRequest;
 use Mindtwo\LaravelIdentity\Logout\RpInitiatedLogoutValidator;
 use Mindtwo\LaravelIdentity\Oidc\UserProvider;
-use Mindtwo\LaravelIdentity\Session\OidcSession;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -241,13 +240,9 @@ class EndSessionController
             return null;
         }
 
-        $session = OidcSession::query()
-            ->whereKey($logout->sid)
-            ->where('client_id', (string) $logout->client->getKey())
-            ->whereNull('revoked_at')
-            ->first();
+        $userId = $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client);
 
-        return $session !== null ? $this->userProvider->findById($session->user_id) : null;
+        return $userId !== null ? $this->userProvider->findById($userId) : null;
     }
 
     private function finalRedirectUrl(?string $uri, ?string $state): ?string

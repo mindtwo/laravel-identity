@@ -24,6 +24,12 @@ interface SessionIdResolver
     public function recover(string $sid): ?array;
 
     /**
+     * Resolve the owner of an active session for the given client during logout.
+     * Return null for an unknown or revoked session or a different client.
+     */
+    public function findActiveSessionUserId(string $sid, Client $client): int|string|null;
+
+    /**
      * Revoke all active session ids for the given user (called on logout).
      */
     public function invalidate(OAuthenticatable $user): void;

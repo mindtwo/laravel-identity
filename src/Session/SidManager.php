@@ -64,6 +64,15 @@ class SidManager implements SessionIdResolver
         ];
     }
 
+    public function findActiveSessionUserId(string $sid, Client $client): int|string|null
+    {
+        return OidcSession::query()
+            ->whereKey($sid)
+            ->where('client_id', (string) $client->getKey())
+            ->whereNull('revoked_at')
+            ->value('user_id');
+    }
+
     public function invalidate(OAuthenticatable $user): void
     {
         OidcSession::where('user_id', $user->getAuthIdentifier())
