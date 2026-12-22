@@ -54,7 +54,11 @@ class NonceStore
         $context = $this->cache->get(self::PREFIX.$authCodeId);
 
         if (! is_array($context) || ! is_int($context['auth_time'] ?? null)) {
-            throw OAuthServerException::serverError('OIDC authorization context unavailable');
+            $exception = OAuthServerException::serverError('OIDC authorization context unavailable');
+            // Passport wraps this in an HttpResponseException, which Laravel never logs.
+            report($exception);
+
+            throw $exception;
         }
 
         request()->attributes->set('identity.token_auth_context', $context);
@@ -62,10 +66,12 @@ class NonceStore
 
     public function completeAuthCodeExchange(string $authCodeId): void
     {
-        if ($this->currentAuthCodeContext() !== null && $this->currentAuthCodeId() === $authCodeId) {
-            $this->cache->forget(self::PREFIX.$authCodeId);
+        // Without a captured context, the id_token response still needs the auth code id to load it.
+        if ($this->currentAuthCodeContext() === null || $this->currentAuthCodeId() !== $authCodeId) {
+            return;
         }
 
+        $this->cache->forget(self::PREFIX.$authCodeId);
         request()->attributes->remove('identity.auth_code_id');
     }
 

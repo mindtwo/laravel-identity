@@ -3,13 +3,17 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use DateTimeImmutable;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Token\DataSet;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\Token\Plain;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use Mindtwo\LaravelIdentity\Oidc\NonceStore;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
@@ -38,6 +42,47 @@ final class AuthorizationContextTest extends TestCase
         $this->assertSame($claims->get('auth_time'), $refreshed->get('auth_time'));
         $this->assertSame($claims->get('sid'), $refreshed->get('sid'));
         $this->assertFalse($refreshed->has('nonce'));
+    }
+
+    public function test_missing_authorization_context_is_reported(): void
+    {
+        Exceptions::fake();
+        $client = $this->createClient();
+        $code = $this->codeFrom($this->authorize($client, 'lost'));
+        app('cache')->flush();
+
+        $this->exchange($client, $code)->assertStatus(500);
+
+        Exceptions::assertReported(OAuthServerException::class);
+    }
+
+    public function test_custom_access_token_repository_keeps_the_authorization_context(): void
+    {
+        $this->bindCustomAccessTokenRepository();
+        $client = $this->createClient();
+        $code = $this->codeFrom($this->authorize($client, 'original'));
+
+        $initial = $this->exchange($client, $code);
+        $claims = $this->claims($initial);
+        $this->assertSame('original', $claims->get('nonce'));
+        $this->assertSame(new DateTimeImmutable('2026-01-02T03:04:05Z')->getTimestamp(), $claims->get('auth_time'));
+        $this->assertNotNull($claims->get('sid'));
+
+        $refreshed = $this->claims($this->refresh($client, $initial->json('refresh_token')));
+        $this->assertSame($claims->get('sid'), $refreshed->get('sid'));
+        $this->assertSame($claims->get('auth_time'), $refreshed->get('auth_time'));
+    }
+
+    public function test_custom_access_token_repository_rejects_a_missing_authorization_context(): void
+    {
+        $this->bindCustomAccessTokenRepository();
+        $client = $this->createClient();
+        $code = $this->codeFrom($this->authorize($client, 'lost'));
+        app('cache')->flush();
+
+        $this->exchange($client, $code)->assertStatus(500)
+            ->assertJsonPath('error', 'server_error')
+            ->assertJsonMissingPath('id_token')->assertJsonMissingPath('access_token');
     }
 
     public function test_context_without_auth_time_is_rejected(): void
@@ -107,6 +152,14 @@ final class AuthorizationContextTest extends TestCase
     {
         parent::defineDatabaseMigrations();
         $this->artisan('passport:keys', ['--force' => true])->run();
+    }
+
+    private function bindCustomAccessTokenRepository(): void
+    {
+        $this->app->bind(
+            PassportAccessTokenRepository::class,
+            fn ($app): PassportAccessTokenRepository => new class($app->make(Dispatcher::class)) extends PassportAccessTokenRepository {},
+        );
     }
 
     private function createClient(bool $firstParty = true): Client

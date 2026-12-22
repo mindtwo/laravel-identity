@@ -63,6 +63,11 @@ class IdTokenResponseType extends BearerTokenResponse
             return [];
         }
 
+        if ($this->nonceStore->currentAuthCodeContext() === null) {
+            // Host apps may bind their own access token repository, which skips the earlier capture.
+            $this->nonceStore->captureAuthCodeContext();
+        }
+
         $nonceData = $this->nonceStore->currentAuthCodeContext();
 
         if ($nonceData !== null) {
