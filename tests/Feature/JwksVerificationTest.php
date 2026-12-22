@@ -16,7 +16,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 use phpseclib4\Crypt\PublicKeyLoader;
 
-class JwksVerificationTest extends TestCase
+final class JwksVerificationTest extends TestCase
 {
     public function test_id_token_verifies_against_the_published_jwks(): void
     {
@@ -42,7 +42,7 @@ class JwksVerificationTest extends TestCase
             'code' => $params['code'],
         ])->json('id_token');
 
-        $parsed = (new Parser(new JoseEncoder))->parse($idToken);
+        $parsed = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $parsed);
 
         // Reconstruct the public key purely from the published JWKS, as an RP would.

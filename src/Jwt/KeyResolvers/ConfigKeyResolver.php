@@ -48,7 +48,7 @@ class ConfigKeyResolver implements KeyResolver
 
     public function current(?Algorithm $preferred = null): KeyMaterial
     {
-        if (empty($this->keys)) {
+        if ($this->keys === []) {
             throw new RuntimeException('No identity keys configured.');
         }
 
@@ -81,6 +81,6 @@ class ConfigKeyResolver implements KeyResolver
 
     public function supportedAlgs(): array
     {
-        return array_values(array_unique(array_map(fn (KeyMaterial $k) => $k->algorithm->value, $this->keys)));
+        return array_values(array_unique(array_map(fn (KeyMaterial $k): string => $k->algorithm->value, $this->keys)));
     }
 }

@@ -51,6 +51,6 @@ class DefaultDiscoveryBuilder implements DiscoveryDocumentBuilder
             'claims_parameter_supported' => false,
             'frontchannel_logout_supported' => true,
             'frontchannel_logout_session_supported' => true,
-        ], static fn ($value): bool => $value !== null);
+        ], static fn (array|bool|string $value): bool => $value !== null);
     }
 }

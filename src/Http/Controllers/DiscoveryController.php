@@ -14,10 +14,10 @@ class DiscoveryController
 
     public function show(): JsonResponse
     {
-        $ttl = (int) config('identity.discovery_cache_ttl', 3600);
+        $ttl = (int) config('identity.discovery_cache_ttl', 3_600);
 
         $document = $ttl > 0
-            ? Cache::remember('identity:discovery', $ttl, fn () => $this->builder->build())
+            ? Cache::remember('identity:discovery', $ttl, fn (): array => $this->builder->build())
             : $this->builder->build();
 
         return response()->json($document)

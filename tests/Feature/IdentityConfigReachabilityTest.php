@@ -13,7 +13,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class IdentityConfigReachabilityTest extends TestCase
+final class IdentityConfigReachabilityTest extends TestCase
 {
     public function test_default_signing_algorithm_is_used_when_client_has_no_override(): void
     {
@@ -28,7 +28,7 @@ class IdentityConfigReachabilityTest extends TestCase
         $idToken = $this->authorizeFlowIdToken($client, $user);
         $this->assertNotNull($idToken);
 
-        $parsed = (new Parser(new JoseEncoder))->parse($idToken);
+        $parsed = new Parser(new JoseEncoder)->parse($idToken);
         $this->assertInstanceOf(Plain::class, $parsed);
         $this->assertSame('RS384', $parsed->headers()->get('alg'));
     }

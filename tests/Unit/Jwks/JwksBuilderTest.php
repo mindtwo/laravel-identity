@@ -9,7 +9,7 @@ use Mindtwo\LaravelIdentity\Jwt\KeyMaterial;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 use Mockery\MockInterface;
 
-class JwksBuilderTest extends TestCase
+final class JwksBuilderTest extends TestCase
 {
     private string $testPrivateKey;
     private string $testPublicKey;
@@ -53,7 +53,7 @@ class JwksBuilderTest extends TestCase
             $mock->shouldReceive('all')->andReturn([$material]);
         });
 
-        $jwk = (new JwksBuilder($resolver))->build()['keys'][0];
+        $jwk = new JwksBuilder($resolver)->build()['keys'][0];
 
         $this->assertSame('EC', $jwk['kty']);
         $this->assertSame('P-256', $jwk['crv']);
@@ -103,7 +103,7 @@ class JwksBuilderTest extends TestCase
         parent::setUp();
 
         $key = openssl_pkey_new([
-            'private_key_bits' => 2048,
+            'private_key_bits' => 2_048,
             'private_key_type' => OPENSSL_KEYTYPE_RSA,
         ]);
         openssl_pkey_export($key, $privateKey);

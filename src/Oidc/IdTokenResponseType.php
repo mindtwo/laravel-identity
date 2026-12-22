@@ -7,6 +7,7 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
+use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\ResponseTypes\BearerTokenResponse;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
@@ -31,9 +32,15 @@ class IdTokenResponseType extends BearerTokenResponse
      */
     protected function getExtraParams(AccessTokenEntityInterface $accessToken): array
     {
-        $scopes = array_map(fn ($scope) => $scope->getIdentifier(), $accessToken->getScopes());
+        $scopes = array_map(
+            fn (ScopeEntityInterface $scope): string => $scope->getIdentifier(),
+            $accessToken->getScopes(),
+        );
 
         if (! in_array('openid', $scopes, strict: true)) {
+            // A refresh with fewer scopes still counts as session activity.
+            $this->recoverRefreshSession();
+
             return [];
         }
 
@@ -43,10 +50,9 @@ class IdTokenResponseType extends BearerTokenResponse
             return [];
         }
 
-        /** @var OAuthenticatable|null $user */
         $user = $this->userProvider->findById($userIdentifier);
 
-        if ($user === null) {
+        if (! $user instanceof OAuthenticatable) {
             return [];
         }
 
@@ -65,21 +71,30 @@ class IdTokenResponseType extends BearerTokenResponse
             $nonce = $nonceData['nonce'] ?? null;
             $sid = $nonceData['sid'] ?? null;
             $authTimestamp = $nonceData['auth_time'] ?? time();
+
+            if ($sid !== null && isset($this->refreshToken)) {
+                Passport::refreshToken()->newQuery()
+                    ->whereKey($this->refreshToken->getIdentifier())
+                    ->update([
+                        'oidc_session_id' => $sid,
+                        'oidc_auth_time' => $authTimestamp,
+                    ]);
+            }
         } else {
-            // Refresh token grant: no code/web session — replay the original
-            // auth_time and sid from the active OIDC session (Core 1.0 §12.2).
-            $recovered = $this->sidResolver->recover($user, $client);
+            $recovered = $this->recoverRefreshSession();
             $nonce = null;
             $sid = $recovered['sid'] ?? null;
-            $authTimestamp = $recovered['auth_time'] ?? time();
+            $authTimestamp = $recovered['auth_time'] ?? null;
         }
 
-        $authTime = new DateTimeImmutable()->setTimestamp($authTimestamp);
+        $authTime = $authTimestamp !== null
+            ? new DateTimeImmutable()->setTimestamp($authTimestamp)
+            : null;
 
         $now = new DateTimeImmutable;
         $lifetime = method_exists($client, 'getIdTokenLifetimeInSeconds')
             ? $client->getIdTokenLifetimeInSeconds()
-            : (int) config('identity.id_token_lifetime', 3600);
+            : (int) config('identity.id_token_lifetime', 3_600);
         $expiresAt = $now->modify("+{$lifetime} seconds");
 
         $algorithm = method_exists($client, 'getIdTokenSigningAlgorithm')
@@ -109,5 +124,32 @@ class IdTokenResponseType extends BearerTokenResponse
         $this->events->dispatch(new IdTokenIssued($context, $idToken));
 
         return ['id_token' => $idToken];
+    }
+
+    /**
+     * @return array{sid: string, auth_time: ?int}|null
+     */
+    private function recoverRefreshSession(): ?array
+    {
+        if (! isset($this->refreshToken)) {
+            return null;
+        }
+
+        $refreshToken = Passport::refreshToken()->newQuery()
+            ->useWritePdo()
+            ->find($this->refreshToken->getIdentifier(), ['oidc_session_id', 'oidc_auth_time']);
+        $sessionId = $refreshToken?->getAttribute('oidc_session_id');
+        $recovered = $sessionId !== null ? $this->sidResolver->recover($sessionId) : null;
+
+        if ($recovered === null) {
+            return null;
+        }
+
+        $originalAuthTime = $refreshToken?->getAttribute('oidc_auth_time');
+
+        return [
+            'sid' => $recovered['sid'],
+            'auth_time' => $originalAuthTime !== null ? (int) $originalAuthTime : null,
+        ];
     }
 }

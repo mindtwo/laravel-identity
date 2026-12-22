@@ -2,11 +2,17 @@
 
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
+use Illuminate\Support\Facades\Event;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
+use Mindtwo\LaravelIdentity\Contracts\LogoutEventListener;
+use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
+use Mindtwo\LaravelIdentity\Events\UserLoggedOut;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
+use Mockery\MockInterface;
 
 class IdTokenHintLogoutTest extends TestCase
 {
@@ -57,6 +63,104 @@ class IdTokenHintLogoutTest extends TestCase
         $this->assertStringContainsString('state=xyz', $location);
     }
 
+    public function test_logout_without_a_web_session_revokes_oidc_sessions_and_runs_the_listener(): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $idToken = $this->issueIdToken($client, $user);
+        $this->issueIdToken($this->createClient(), $user);
+        $this->assertSame(2, OidcSession::query()->whereNull('revoked_at')->count());
+        $this->endWebSession();
+
+        $matchesLogout = fn (UserLoggedOut $event): bool => $user->is($event->user)
+            && $client->is($event->initiatingClient);
+        $listener = $this->mock(LogoutEventListener::class);
+        $listener->shouldReceive('handle')->once()->withArgs($matchesLogout);
+        $this->app->tag(LogoutEventListener::class, 'identity.logout_listeners');
+
+        $this->get(route('identity.end_session', [
+            'id_token_hint' => $idToken,
+            'post_logout_redirect_uri' => 'https://app.example.com/bye',
+            'state' => 'xyz',
+        ]))->assertRedirect('https://app.example.com/bye?state=xyz');
+
+        Event::assertDispatchedOnce(UserLoggedOut::class);
+        Event::assertDispatched(UserLoggedOut::class, $matchesLogout);
+        $this->assertSame(2, OidcSession::query()->whereNotNull('revoked_at')->count());
+    }
+
+    public function test_logout_without_a_web_session_resolves_the_owner_through_the_configured_resolver(): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $sid = 'custom-session';
+
+        $this->mock(SessionIdResolver::class, function (MockInterface $mock) use ($client, $user, $sid): void {
+            $mock->shouldReceive('forCurrentRequest')->once()->andReturn($sid);
+            $mock->shouldReceive('findActiveSessionUserId')
+                ->once()
+                ->withArgs(fn (string $id, Client $hintClient): bool => $id === $sid && $client->is($hintClient))
+                ->andReturn($user->getKey());
+            $mock->shouldReceive('invalidate')->once()->withArgs(fn (TestUser $owner): bool => $user->is($owner));
+        });
+
+        $idToken = $this->issueIdToken($client, $user);
+        $this->assertFalse(OidcSession::query()->exists());
+        $this->endWebSession();
+
+        $this->get(route('identity.end_session', [
+            'id_token_hint' => $idToken,
+            'post_logout_redirect_uri' => 'https://app.example.com/bye',
+        ]))->assertRedirect('https://app.example.com/bye');
+
+        Event::assertDispatched(
+            UserLoggedOut::class,
+            fn (UserLoggedOut $event): bool => $user->is($event->user) && $client->is($event->initiatingClient),
+        );
+    }
+
+    public function test_an_id_token_hint_of_an_ended_session_logs_nobody_out(): void
+    {
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $idToken = $this->issueIdToken($client, $user);
+        $this->get(route('identity.end_session', ['id_token_hint' => $idToken]));
+        $this->endWebSession();
+
+        // The user has signed in again since: a hint from an old URL or log must not end the new session.
+        $this->issueIdToken($client, $user);
+        $this->endWebSession();
+        Event::fake([UserLoggedOut::class]);
+
+        $this->get(route('identity.end_session', ['id_token_hint' => $idToken]))->assertRedirect('/');
+
+        Event::assertNotDispatched(UserLoggedOut::class);
+        $this->assertSame(1, OidcSession::query()->whereNull('revoked_at')->count());
+    }
+
+    public function test_logout_without_a_web_session_only_redirects_for_a_third_party_client(): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $client = $this->createClient();
+        $idToken = $this->issueIdToken($client, $this->createUser());
+        // Not first-party any more, so the End-User would have to confirm the logout.
+        $client->forceFill(['first_party' => false])->save();
+        $this->endWebSession();
+
+        $this->get(route('identity.end_session', ['id_token_hint' => $idToken]))->assertRedirect('/');
+
+        // Naming a first-party client doesn't help: the token still belongs to the other one.
+        $this->get(route('identity.end_session', [
+            'id_token_hint' => $idToken,
+            'client_id' => $this->createClient()->getKey(),
+        ]))->assertRedirect('/');
+
+        Event::assertNotDispatched(UserLoggedOut::class);
+        $this->assertNull(OidcSession::query()->sole()->revoked_at);
+    }
+
     protected function getEnvironmentSetUp($app): void
     {
         parent::getEnvironmentSetUp($app);
@@ -69,5 +173,48 @@ class IdTokenHintLogoutTest extends TestCase
     {
         parent::defineDatabaseMigrations();
         $this->artisan('passport:keys', ['--force' => true])->run();
+    }
+
+    private function createClient(): Client
+    {
+        return Client::factory()->create([
+            'redirect_uris' => ['https://app.example.com/cb'],
+            'post_logout_redirect_uris' => ['https://app.example.com/bye'],
+            'first_party' => true,
+        ]);
+    }
+
+    private function createUser(): TestUser
+    {
+        return TestUser::query()->create([
+            'name' => 'Test',
+            'email' => 'test@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+    }
+
+    private function issueIdToken(Client $client, TestUser $user): string
+    {
+        $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
+            'client_id' => $client->getKey(),
+            'redirect_uri' => 'https://app.example.com/cb',
+            'response_type' => 'code',
+            'scope' => 'openid',
+        ]));
+        parse_str((string) parse_url((string) $authResponse->headers->get('Location'), PHP_URL_QUERY), $params);
+
+        return $this->post('/oauth/token', [
+            'grant_type' => 'authorization_code',
+            'client_id' => (string) $client->getKey(),
+            'client_secret' => $client->plainSecret,
+            'redirect_uri' => 'https://app.example.com/cb',
+            'code' => $params['code'],
+        ])->json('id_token');
+    }
+
+    private function endWebSession(): void
+    {
+        $this->app['session']->flush();
+        $this->app['auth']->guard()->forgetUser();
     }
 }

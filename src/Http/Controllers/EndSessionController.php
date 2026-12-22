@@ -5,7 +5,6 @@ namespace Mindtwo\LaravelIdentity\Http\Controllers;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Events\Dispatcher;
-use Illuminate\Http\RedirectResponse;
 use Laravel\Passport\Client;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Mindtwo\LaravelIdentity\Contracts\LogoutEventListener;
@@ -19,6 +18,7 @@ use Mindtwo\LaravelIdentity\Identity;
 use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\LogoutRequest;
 use Mindtwo\LaravelIdentity\Logout\RpInitiatedLogoutValidator;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -34,6 +34,7 @@ class EndSessionController
         private readonly FrontChannelOrchestrator $orchestrator,
         private readonly SessionIdResolver $sidResolver,
         private readonly SubjectIdentifierResolver $subjectResolver,
+        private readonly UserProvider $userProvider,
         private readonly Container $container,
         private readonly Dispatcher $events,
         private readonly StatefulGuard $guard,
@@ -139,11 +140,11 @@ class EndSessionController
             );
         }
 
-        return (new ViewResponse($view, [
+        return new ViewResponse($view, [
             'client' => $logout->client,
             'request' => $logout,
             'state' => $logout->state,
-        ]))->toResponse($request);
+        ])->toResponse($request);
     }
 
     /**
@@ -200,25 +201,48 @@ class EndSessionController
     {
         $view = Identity::$frontChannelLogoutLayout ?? 'identity::front-channel-logout';
 
-        return (new ViewResponse($view, [
+        return new ViewResponse($view, [
             'iframeUrls' => $iframeUrls,
             'redirectUri' => $redirectUri,
-        ]))->toResponse($request);
+        ])->toResponse($request);
     }
 
     /**
-     * No active session: honor a validated post_logout_redirect_uri so the RP can
-     * complete its flow, otherwise land on home.
+     * No web session: it usually expires long before the refresh tokens, so end the
+     * user's sessions through the id_token_hint. Without a usable hint, only honor a
+     * validated post_logout_redirect_uri so the RP can complete its flow, otherwise
+     * land on home.
      */
-    private function redirectWithoutSession(EndSessionRequest $request): RedirectResponse
+    private function redirectWithoutSession(EndSessionRequest $request): Response
     {
         if (! $this->hasRpContext($request)) {
             return redirect('/');
         }
 
         $logout = $this->validatedRequest($request);
+        $user = $this->userFromHint($logout);
+
+        if ($user instanceof OAuthenticatable) {
+            return $this->endSession($request, $user, $logout->client, $logout->postLogoutRedirectUri, $logout->state);
+        }
 
         return redirect($this->finalRedirectUrl($logout->postLogoutRedirectUri, $logout->state) ?? '/');
+    }
+
+    /**
+     * The user whose session the id_token_hint names. Only for first-party clients,
+     * because others need the End-User's confirmation, and only while that session is
+     * active, so a hint from an old URL or log can't end later sessions.
+     */
+    private function userFromHint(LogoutRequest $logout): ?OAuthenticatable
+    {
+        if ($logout->sid === null || ! Identity::clientIsFirstParty($logout->client)) {
+            return null;
+        }
+
+        $userId = $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client);
+
+        return $userId !== null ? $this->userProvider->findById($userId) : null;
     }
 
     private function finalRedirectUrl(?string $uri, ?string $state): ?string

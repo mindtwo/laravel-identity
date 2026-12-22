@@ -10,7 +10,7 @@ use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class DefaultMaxAgeTest extends TestCase
+final class DefaultMaxAgeTest extends TestCase
 {
     public function test_client_default_max_age_forces_reauthentication_when_session_is_stale(): void
     {
@@ -62,7 +62,7 @@ class DefaultMaxAgeTest extends TestCase
         $client = Client::factory()->create([
             'redirect_uris' => ['https://app.example.com/cb'],
             'first_party' => true,
-            'default_max_age' => 3600,
+            'default_max_age' => 3_600,
         ]);
 
         $user = TestUser::query()->create(['name' => 'T', 'email' => 't@e.com', 'password' => bcrypt('x')]);

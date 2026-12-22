@@ -23,7 +23,7 @@
         "spatie/laravel-package-tools": "^1.16"
     },
     "require-dev": {
-        "chiiya/laravel-code-style": "^3.3",
+        "chiiya/laravel-code-style": "^4.1",
         "mockery/mockery": "^1.6",
         "orchestra/testbench": "^11.0",
         "phpseclib/phpseclib": "^4.0",

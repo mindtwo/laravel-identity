@@ -42,23 +42,35 @@ class SidManager implements SessionIdResolver
         return $session->id;
     }
 
-    public function recover(OAuthenticatable $user, Client $client): ?array
+    public function recover(string $sid): ?array
     {
         $session = OidcSession::query()
-            ->where('user_id', $user->getAuthIdentifier())
-            ->where('client_id', (string) $client->getKey())
+            ->whereKey($sid)
             ->whereNull('revoked_at')
-            ->latest('last_seen_at')
             ->first();
 
         if ($session === null) {
             return null;
         }
 
+        // A refresh is activity: without this, a session kept alive only by refresh tokens
+        // would look idle from its last authorization on.
+        $session->last_seen_at = now();
+        $session->saveQuietly();
+
         return [
             'sid' => $session->id,
             'auth_time' => ($session->auth_time ?? $session->created_at)->getTimestamp(),
         ];
+    }
+
+    public function findActiveSessionUserId(string $sid, Client $client): int|string|null
+    {
+        return OidcSession::query()
+            ->whereKey($sid)
+            ->where('client_id', (string) $client->getKey())
+            ->whereNull('revoked_at')
+            ->value('user_id');
     }
 
     public function invalidate(OAuthenticatable $user): void

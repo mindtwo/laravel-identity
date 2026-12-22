@@ -10,8 +10,8 @@ use Mindtwo\LaravelIdentity\Jwt\Algorithm;
 readonly class IdTokenContext
 {
     /**
-     * @param array<string, mixed> $claims
      * @param list<string> $scopes
+     * @param array<string, mixed> $claims
      */
     public function __construct(
         public OAuthenticatable $user,
@@ -19,7 +19,8 @@ readonly class IdTokenContext
         public array $scopes,
         public DateTimeImmutable $issuedAt,
         public DateTimeImmutable $expiresAt,
-        public DateTimeImmutable $authTime,
+        // Null when the original authentication time is unknown: the claim is then left out.
+        public ?DateTimeImmutable $authTime,
         public array $claims,
         public ?string $nonce,
         public ?string $sid,

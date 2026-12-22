@@ -65,7 +65,7 @@ composer require mindtwo/laravel-identity
 ```
 
 Run Passport's installer first (if you have not already), then publish this package's migrations and run 
-them. The migrations alter Passport's `oauth_clients` table.
+them. The migrations alter Passport's `oauth_clients` and `oauth_access_tokens` tables.
 
 ```bash
 php artisan passport:install
@@ -78,6 +78,18 @@ Publish the config if you need to change defaults:
 ```bash
 php artisan vendor:publish --tag=identity-config
 ```
+
+### Upgrading from 0.1
+
+- **Publish and run the new migration** with the `vendor:publish --tag=identity-migrations` and `migrate` commands
+  above. It adds `oidc_session_id` and `oidc_auth_time` to Passport's refresh token table; without it, the token endpoint fails.
+- Tokens issued before the upgrade have no linked session. Their refreshed ID tokens leave out `sid` and
+  `auth_time` until the user signs in again.
+- `IdTokenContext::$authTime` can be `null` when the original authentication time is unknown. Update
+  `IdTokenIssued` listeners to handle that value before using the timestamp.
+- If you bind a custom `SessionIdResolver`, update `recover()` to take the `sid` instead of the user and client.
+  Implement `findActiveSessionUserId(string $sid, Client $client): int|string|null` for logout without a web session.
+  Return the owner ID for an active session of that client, or `null` if it is missing, revoked, or belongs to another client.
 
 ## Quick start
 
@@ -197,6 +209,14 @@ Identity::endSessionView('auth.logout-confirm');
 ```
 
 First-party clients (see [First-party clients](#first-party-clients)) skip confirmation.
+
+A valid first-party `id_token_hint` can trigger logout after the Laravel web session expires if its `sid` still
+identifies an active OIDC session for that client. Without a web session, other valid requests redirect to the
+registered post-logout URI if supplied, or to the application home page.
+
+When logout runs, the package revokes the user's OIDC sessions and invalidates the Laravel session attached to
+the request. Other Laravel browser sessions can remain signed in. To revoke Passport access and refresh tokens
+before the redirect, [register a synchronous logout listener](#events).
 
 Instead of a view name you can pass a closure. It receives the same data and may return a view name, a 
 response, or any `Responsable` — so the screen can be an Inertia page, just like `Passport::authorizationView()`:
@@ -339,7 +359,7 @@ models, all client/user lookups go through `Passport::clientModel()` and the con
 | `KeyResolver` | `PassportKeyResolver` / `ConfigKeyResolver` | Signing key material + JWKS |
 | `SubjectIdentifierResolver` | `ClientAwareSubjectResolver` | The `sub` claim |
 | `ScopeRegistrar` | `StandardScopeRegistrar` | Scope → claim mapping |
-| `SessionIdResolver` | `SidManager` | `sid` issuance and revocation |
+| `SessionIdResolver` | `SidManager` | `sid` issuance, recovery, owner lookup, and revocation |
 | `DiscoveryDocumentBuilder` | `DefaultDiscoveryBuilder` | The discovery document |
 
 To add a custom scope and the claims it grants, call `Identity::registerScope()` from
