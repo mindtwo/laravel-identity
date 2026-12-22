@@ -1,0 +1,35 @@
+<?php declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        if (! Schema::hasTable('oauth_access_tokens')) {
+            throw new RuntimeException(
+                'The oauth_access_tokens table does not exist. Run `php artisan passport:install` before this migration.',
+            );
+        }
+
+        if (Schema::hasColumn('oauth_access_tokens', 'oidc_session_id')) {
+            return;
+        }
+
+        Schema::table('oauth_access_tokens', function (Blueprint $table): void {
+            // A string rather than a uuid: a custom SessionIdResolver may use another format.
+            $table->string('oidc_session_id')->nullable();
+        });
+    }
+
+    public function down(): void
+    {
+        if (Schema::hasColumn('oauth_access_tokens', 'oidc_session_id')) {
+            Schema::table('oauth_access_tokens', function (Blueprint $table): void {
+                $table->dropColumn('oidc_session_id');
+            });
+        }
+    }
+};

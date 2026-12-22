@@ -65,10 +65,17 @@ class IdTokenResponseType extends BearerTokenResponse
             $nonce = $nonceData['nonce'] ?? null;
             $sid = $nonceData['sid'] ?? null;
             $authTimestamp = $nonceData['auth_time'] ?? time();
+
+            Passport::token()->newQuery()
+                ->whereKey($accessToken->getIdentifier())
+                ->update(['oidc_session_id' => $sid]);
         } else {
-            // Refresh token grant: no code/web session — replay the original
-            // auth_time and sid from the active OIDC session (Core 1.0 §12.2).
-            $recovered = $this->sidResolver->recover($user, $client);
+            // Refresh token grant: no code/web session — replay the original auth_time and sid
+            // from the OIDC session the refreshed token belongs to (Core 1.0 §12.2).
+            $sessionId = Passport::token()->newQuery()
+                ->whereKey($accessToken->getIdentifier())
+                ->value('oidc_session_id');
+            $recovered = $sessionId !== null ? $this->sidResolver->recover($sessionId) : null;
             $nonce = null;
             $sid = $recovered['sid'] ?? null;
             // Without a session the original auth_time is unknown; the refresh time would claim

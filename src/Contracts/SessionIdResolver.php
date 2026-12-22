@@ -15,14 +15,13 @@ interface SessionIdResolver
     public function forCurrentRequest(OAuthenticatable $user, Client $client, DateTimeImmutable $authTime): string;
 
     /**
-     * Recover the active `sid` and original `auth_time` for a (user, client)
-     * pair — used when reissuing an id_token on the refresh_token grant, where
-     * no web session or authorization code is available. Marks the session as
-     * seen, since a refresh is activity.
+     * Recover the original `auth_time` of an active session — used when reissuing
+     * an id_token on the refresh_token grant, where no web session or authorization
+     * code is available. Marks the session as seen, since a refresh is activity.
      *
      * @return array{sid: string, auth_time: int}|null
      */
-    public function recover(OAuthenticatable $user, Client $client): ?array;
+    public function recover(string $sid): ?array;
 
     /**
      * Revoke all active session ids for the given user (called on logout).

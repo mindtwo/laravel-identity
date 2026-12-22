@@ -65,7 +65,7 @@ composer require mindtwo/laravel-identity
 ```
 
 Run Passport's installer first (if you have not already), then publish this package's migrations and run 
-them. The migrations alter Passport's `oauth_clients` table.
+them. The migrations alter Passport's `oauth_clients` and `oauth_access_tokens` tables.
 
 ```bash
 php artisan passport:install
@@ -78,6 +78,15 @@ Publish the config if you need to change defaults:
 ```bash
 php artisan vendor:publish --tag=identity-config
 ```
+
+### Upgrading from 0.1
+
+- **Publish and run the new migration** with the `vendor:publish --tag=identity-migrations` and `migrate` commands
+  above. It adds `oidc_session_id` to `oauth_access_tokens`; without it, the token endpoint fails.
+- Tokens issued before the upgrade have no linked session. Their refreshed ID tokens leave out `sid` and
+  `auth_time` until the user signs in again.
+- `SessionIdResolver::recover()` now takes the `sid` instead of the user and client. This only matters if you bind
+  your own resolver.
 
 ## Quick start
 

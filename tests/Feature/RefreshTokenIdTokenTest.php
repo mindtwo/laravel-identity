@@ -7,8 +7,10 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use Lcobucci\JWT\Encoding\JoseEncoder;
+use Lcobucci\JWT\Token\DataSet;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\Token\Plain;
+use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
@@ -137,6 +139,44 @@ class RefreshTokenIdTokenTest extends TestCase
         $this->assertTrue(OidcSession::query()->sole()->last_seen_at->isToday());
     }
 
+    public function test_refreshing_an_older_session_keeps_its_own_auth_time_and_sid(): void
+    {
+        $this->travelTo('2026-01-01 10:00:00');
+        [$client, $laptop, $user] = $this->signIn();
+        $laptopClaims = $this->idTokenClaims($laptop);
+
+        $this->travelTo('2026-01-01 10:20:00');
+        $phone = $this->authorizeClient($client, $user);
+        $this->assertNotSame($laptopClaims->get('sid'), $this->idTokenClaims($phone)->get('sid'));
+
+        // Twice, because the second refresh starts from a token that was itself refreshed.
+        $refreshed = $this->refresh($client, $laptop->json('refresh_token'));
+        $refreshedAgain = $this->refresh($client, $refreshed->json('refresh_token'));
+
+        foreach ([$refreshed, $refreshedAgain] as $response) {
+            $claims = $this->idTokenClaims($response);
+            $this->assertSame($laptopClaims->get('auth_time'), $claims->get('auth_time'));
+            $this->assertSame($laptopClaims->get('sid'), $claims->get('sid'));
+        }
+    }
+
+    public function test_refreshing_keeps_the_auth_time_of_the_latest_authorization_in_the_same_web_session(): void
+    {
+        $this->withCookie(config('session.cookie'), str_repeat('a', 40));
+        $this->travelTo('2026-01-01 10:00:00');
+        [$client, $first, $user] = $this->signIn();
+
+        $this->travelTo('2026-01-01 10:20:00');
+        $second = $this->authorizeClient($client, $user);
+        $secondClaims = $this->idTokenClaims($second);
+        $this->assertSame($this->idTokenClaims($first)->get('sid'), $secondClaims->get('sid'));
+        $this->assertNotSame($this->idTokenClaims($first)->get('auth_time'), $secondClaims->get('auth_time'));
+
+        $claims = $this->idTokenClaims($this->refresh($client, $second->json('refresh_token')));
+
+        $this->assertSame($secondClaims->get('auth_time'), $claims->get('auth_time'));
+    }
+
     public function test_refreshed_id_token_leaves_out_auth_time_without_an_oidc_session(): void
     {
         [$client, $initial] = $this->signIn();
@@ -146,7 +186,7 @@ class RefreshTokenIdTokenTest extends TestCase
 
         // Without the session, the original authentication time is unknown: stamping the refresh
         // time would claim an authentication that never happened.
-        $claims = (new Parser(new JoseEncoder))->parse($refreshed->json('id_token'))->claims();
+        $claims = $this->idTokenClaims($refreshed);
         $this->assertFalse($claims->has('auth_time'));
         $this->assertFalse($claims->has('sid'));
     }
@@ -165,7 +205,7 @@ class RefreshTokenIdTokenTest extends TestCase
     }
 
     /**
-     * @return array{Client, TestResponse}
+     * @return array{Client, TestResponse, TestUser}
      */
     private function signIn(): array
     {
@@ -179,6 +219,15 @@ class RefreshTokenIdTokenTest extends TestCase
             'password' => bcrypt('secret'),
         ]);
 
+        return [$client, $this->authorizeClient($client, $user), $user];
+    }
+
+    private function authorizeClient(Client $client, TestUser $user): TestResponse
+    {
+        // Tests share one application, but the resolver keeps the request it was built with.
+        $this->app->forgetInstance(SessionIdResolver::class);
+        $user->setAuthTime(now()->toDateTimeImmutable());
+
         $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
             'client_id' => $client->getKey(),
             'redirect_uri' => 'https://app.example.com/cb',
@@ -187,15 +236,21 @@ class RefreshTokenIdTokenTest extends TestCase
         ]));
         parse_str((string) parse_url((string) $authResponse->headers->get('Location'), PHP_URL_QUERY), $params);
 
-        $initial = $this->post('/oauth/token', [
+        return $this->post('/oauth/token', [
             'grant_type' => 'authorization_code',
             'client_id' => (string) $client->getKey(),
             'client_secret' => $client->plainSecret,
             'redirect_uri' => 'https://app.example.com/cb',
             'code' => $params['code'],
         ]);
+    }
 
-        return [$client, $initial];
+    private function idTokenClaims(TestResponse $response): DataSet
+    {
+        $token = (new Parser(new JoseEncoder))->parse($response->json('id_token'));
+        $this->assertInstanceOf(Plain::class, $token);
+
+        return $token->claims();
     }
 
     private function refresh(Client $client, string $refreshToken): TestResponse

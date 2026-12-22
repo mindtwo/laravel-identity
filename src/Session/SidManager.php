@@ -35,6 +35,8 @@ class SidManager implements SessionIdResolver
         );
 
         if ($session->wasRecentlyCreated === false) {
+            // The new id_token carries this auth_time, so the ones reissued on refresh must too.
+            $session->auth_time = $authTime;
             $session->last_seen_at = now();
             $session->saveQuietly();
         }
@@ -42,13 +44,11 @@ class SidManager implements SessionIdResolver
         return $session->id;
     }
 
-    public function recover(OAuthenticatable $user, Client $client): ?array
+    public function recover(string $sid): ?array
     {
         $session = OidcSession::query()
-            ->where('user_id', $user->getAuthIdentifier())
-            ->where('client_id', (string) $client->getKey())
+            ->whereKey($sid)
             ->whereNull('revoked_at')
-            ->latest('last_seen_at')
             ->first();
 
         if ($session === null) {
