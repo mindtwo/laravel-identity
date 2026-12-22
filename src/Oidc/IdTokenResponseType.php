@@ -34,6 +34,9 @@ class IdTokenResponseType extends BearerTokenResponse
         $scopes = array_map(fn ($scope) => $scope->getIdentifier(), $accessToken->getScopes());
 
         if (! in_array('openid', $scopes, strict: true)) {
+            // A refresh with fewer scopes still counts as session activity.
+            $this->recoverRefreshSession();
+
             return [];
         }
 
@@ -72,17 +75,10 @@ class IdTokenResponseType extends BearerTokenResponse
                     ->update(['oidc_session_id' => $sid, 'oidc_auth_time' => $authTimestamp]);
             }
         } else {
-            $refreshToken = isset($this->refreshToken)
-                ? Passport::refreshToken()->newQuery()
-                    ->useWritePdo()
-                    ->find($this->refreshToken->getIdentifier(), ['oidc_session_id', 'oidc_auth_time'])
-                : null;
-            $sessionId = $refreshToken?->getAttribute('oidc_session_id');
-            $recovered = $sessionId !== null ? $this->sidResolver->recover($sessionId) : null;
-            $originalAuthTime = $refreshToken?->getAttribute('oidc_auth_time');
+            $recovered = $this->recoverRefreshSession();
             $nonce = null;
             $sid = $recovered['sid'] ?? null;
-            $authTimestamp = $sid !== null && $originalAuthTime !== null ? (int) $originalAuthTime : null;
+            $authTimestamp = $recovered['auth_time'] ?? null;
         }
 
         $authTime = $authTimestamp !== null
@@ -122,5 +118,32 @@ class IdTokenResponseType extends BearerTokenResponse
         $this->events->dispatch(new IdTokenIssued($context, $idToken));
 
         return ['id_token' => $idToken];
+    }
+
+    /**
+     * @return array{sid: string, auth_time: ?int}|null
+     */
+    private function recoverRefreshSession(): ?array
+    {
+        if (! isset($this->refreshToken)) {
+            return null;
+        }
+
+        $refreshToken = Passport::refreshToken()->newQuery()
+            ->useWritePdo()
+            ->find($this->refreshToken->getIdentifier(), ['oidc_session_id', 'oidc_auth_time']);
+        $sessionId = $refreshToken?->getAttribute('oidc_session_id');
+        $recovered = $sessionId !== null ? $this->sidResolver->recover($sessionId) : null;
+
+        if ($recovered === null) {
+            return null;
+        }
+
+        $originalAuthTime = $refreshToken?->getAttribute('oidc_auth_time');
+
+        return [
+            'sid' => $recovered['sid'],
+            'auth_time' => $originalAuthTime !== null ? (int) $originalAuthTime : null,
+        ];
     }
 }

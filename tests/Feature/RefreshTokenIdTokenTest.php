@@ -139,6 +139,20 @@ class RefreshTokenIdTokenTest extends TestCase
         $this->assertTrue(OidcSession::query()->sole()->last_seen_at->isToday());
     }
 
+    public function test_refreshing_without_openid_marks_the_oidc_session_as_seen(): void
+    {
+        [$client, $initial] = $this->signIn('openid profile');
+        $session = OidcSession::query()->sole();
+        $this->travel(10)->minutes();
+
+        $this->refresh($client, $initial->json('refresh_token'), 'profile')
+            ->assertOk()
+            ->assertJsonStructure(['access_token', 'refresh_token'])
+            ->assertJsonMissingPath('id_token');
+
+        $this->assertSame(now()->getTimestamp(), $session->refresh()->last_seen_at->getTimestamp());
+    }
+
     public function test_refreshing_an_older_session_keeps_its_own_auth_time_and_sid(): void
     {
         $this->travelTo('2026-01-01 10:00:00');
@@ -231,7 +245,7 @@ class RefreshTokenIdTokenTest extends TestCase
     /**
      * @return array{Client, TestResponse, TestUser}
      */
-    private function signIn(): array
+    private function signIn(string $scope = 'openid'): array
     {
         $client = Client::factory()->create([
             'redirect_uris' => ['https://app.example.com/cb'],
@@ -243,10 +257,10 @@ class RefreshTokenIdTokenTest extends TestCase
             'password' => bcrypt('secret'),
         ]);
 
-        return [$client, $this->authorizeClient($client, $user), $user];
+        return [$client, $this->authorizeClient($client, $user, $scope), $user];
     }
 
-    private function authorizeClient(Client $client, TestUser $user): TestResponse
+    private function authorizeClient(Client $client, TestUser $user, string $scope = 'openid'): TestResponse
     {
         // Tests share one application, but the resolver keeps the request it was built with.
         $this->app->forgetInstance(SessionIdResolver::class);
@@ -256,7 +270,7 @@ class RefreshTokenIdTokenTest extends TestCase
             'client_id' => $client->getKey(),
             'redirect_uri' => 'https://app.example.com/cb',
             'response_type' => 'code',
-            'scope' => 'openid',
+            'scope' => $scope,
         ]));
         parse_str((string) parse_url((string) $authResponse->headers->get('Location'), PHP_URL_QUERY), $params);
 
@@ -277,14 +291,14 @@ class RefreshTokenIdTokenTest extends TestCase
         return $token->claims();
     }
 
-    private function refresh(Client $client, string $refreshToken): TestResponse
+    private function refresh(Client $client, string $refreshToken, string $scope = 'openid'): TestResponse
     {
         return $this->post('/oauth/token', [
             'grant_type' => 'refresh_token',
             'refresh_token' => $refreshToken,
             'client_id' => (string) $client->getKey(),
             'client_secret' => $client->plainSecret,
-            'scope' => 'openid',
+            'scope' => $scope,
         ]);
     }
 }
