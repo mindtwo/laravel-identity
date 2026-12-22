@@ -1,0 +1,52 @@
+<?php declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+use Laravel\Passport\Passport;
+
+return new class extends Migration
+{
+    public function getConnection(): ?string
+    {
+        return Passport::refreshToken()->getConnectionName();
+    }
+
+    public function up(): void
+    {
+        $schema = Schema::connection($this->getConnection());
+        $tableName = Passport::refreshToken()->getTable();
+
+        if (! $schema->hasTable($tableName)) {
+            throw new RuntimeException(
+                "The {$tableName} table does not exist. Run `php artisan passport:install` before this migration.",
+            );
+        }
+
+        $schema->table($tableName, function (Blueprint $table) use ($schema, $tableName): void {
+            if (! $schema->hasColumn($tableName, 'oidc_session_id')) {
+                $table->string('oidc_session_id')->nullable();
+            }
+
+            if (! $schema->hasColumn($tableName, 'oidc_auth_time')) {
+                $table->bigInteger('oidc_auth_time')->nullable();
+            }
+        });
+    }
+
+    public function down(): void
+    {
+        $schema = Schema::connection($this->getConnection());
+        $tableName = Passport::refreshToken()->getTable();
+
+        $schema->table($tableName, function (Blueprint $table) use ($schema, $tableName): void {
+            if ($schema->hasColumn($tableName, 'oidc_session_id')) {
+                $table->dropColumn('oidc_session_id');
+            }
+
+            if ($schema->hasColumn($tableName, 'oidc_auth_time')) {
+                $table->dropColumn('oidc_auth_time');
+            }
+        });
+    }
+};

@@ -7,13 +7,13 @@ use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
-use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
 use Laravel\Passport\Bridge\AuthCodeRepository as PassportAuthCodeRepository;
+use Laravel\Passport\Bridge\RefreshTokenRepository as PassportRefreshTokenRepository;
 use Laravel\Passport\Http\Controllers\AuthorizationController as PassportAuthorizationController;
 use Laravel\Passport\Passport;
 use Laravel\Passport\Scope;
-use Mindtwo\LaravelIdentity\Bridge\AccessTokenRepository;
 use Mindtwo\LaravelIdentity\Bridge\AuthCodeRepository;
+use Mindtwo\LaravelIdentity\Bridge\RefreshTokenRepository;
 use Mindtwo\LaravelIdentity\Contracts\DiscoveryDocumentBuilder;
 use Mindtwo\LaravelIdentity\Contracts\KeyResolver;
 use Mindtwo\LaravelIdentity\Contracts\ScopeRegistrar;
@@ -66,8 +66,7 @@ class LaravelIdentityServiceProvider extends PackageServiceProvider
         // Swap Passport's auth code repository so the OIDC nonce reaches the id_token.
         $this->app->bind(PassportAuthCodeRepository::class, AuthCodeRepository::class);
 
-        // Swap Passport's access token repository so a refreshed token keeps its OIDC session.
-        $this->app->bind(PassportAccessTokenRepository::class, AccessTokenRepository::class);
+        $this->app->bind(PassportRefreshTokenRepository::class, RefreshTokenRepository::class);
 
         // Contracts → default implementations. Dedicated keys (EC / rotation) are
         // used when configured, otherwise the Passport RSA key backs every RS* alg.

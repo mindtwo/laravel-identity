@@ -66,21 +66,23 @@ class IdTokenResponseType extends BearerTokenResponse
             $sid = $nonceData['sid'] ?? null;
             $authTimestamp = $nonceData['auth_time'] ?? time();
 
-            Passport::token()->newQuery()
-                ->whereKey($accessToken->getIdentifier())
-                ->update(['oidc_session_id' => $sid]);
+            if ($sid !== null && isset($this->refreshToken)) {
+                Passport::refreshToken()->newQuery()
+                    ->whereKey($this->refreshToken->getIdentifier())
+                    ->update(['oidc_session_id' => $sid, 'oidc_auth_time' => $authTimestamp]);
+            }
         } else {
-            // Refresh token grant: no code/web session — replay the original auth_time and sid
-            // from the OIDC session the refreshed token belongs to (Core 1.0 §12.2).
-            $sessionId = Passport::token()->newQuery()
-                ->whereKey($accessToken->getIdentifier())
-                ->value('oidc_session_id');
+            $refreshToken = isset($this->refreshToken)
+                ? Passport::refreshToken()->newQuery()
+                    ->useWritePdo()
+                    ->find($this->refreshToken->getIdentifier(), ['oidc_session_id', 'oidc_auth_time'])
+                : null;
+            $sessionId = $refreshToken?->getAttribute('oidc_session_id');
             $recovered = $sessionId !== null ? $this->sidResolver->recover($sessionId) : null;
+            $originalAuthTime = $refreshToken?->getAttribute('oidc_auth_time');
             $nonce = null;
             $sid = $recovered['sid'] ?? null;
-            // Without a session the original auth_time is unknown; the refresh time would claim
-            // an authentication that never happened, so the claim is left out instead.
-            $authTimestamp = $recovered['auth_time'] ?? null;
+            $authTimestamp = $sid !== null && $originalAuthTime !== null ? (int) $originalAuthTime : null;
         }
 
         $authTime = $authTimestamp !== null

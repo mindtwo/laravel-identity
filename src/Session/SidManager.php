@@ -35,8 +35,6 @@ class SidManager implements SessionIdResolver
         );
 
         if ($session->wasRecentlyCreated === false) {
-            // The new id_token carries this auth_time, so the ones reissued on refresh must too.
-            $session->auth_time = $authTime;
             $session->last_seen_at = now();
             $session->saveQuietly();
         }

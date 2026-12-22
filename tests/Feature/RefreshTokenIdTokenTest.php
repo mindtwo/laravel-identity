@@ -160,21 +160,45 @@ class RefreshTokenIdTokenTest extends TestCase
         }
     }
 
-    public function test_refreshing_keeps_the_auth_time_of_the_latest_authorization_in_the_same_web_session(): void
+    public function test_refreshing_keeps_each_authorizations_auth_time_in_the_same_web_session(): void
     {
         $this->withCookie(config('session.cookie'), str_repeat('a', 40));
         $this->travelTo('2026-01-01 10:00:00');
         [$client, $first, $user] = $this->signIn();
+        $firstClaims = $this->idTokenClaims($first);
 
         $this->travelTo('2026-01-01 10:20:00');
         $second = $this->authorizeClient($client, $user);
         $secondClaims = $this->idTokenClaims($second);
-        $this->assertSame($this->idTokenClaims($first)->get('sid'), $secondClaims->get('sid'));
-        $this->assertNotSame($this->idTokenClaims($first)->get('auth_time'), $secondClaims->get('auth_time'));
+        $this->assertSame($firstClaims->get('sid'), $secondClaims->get('sid'));
+        $this->assertNotSame($firstClaims->get('auth_time'), $secondClaims->get('auth_time'));
 
-        $claims = $this->idTokenClaims($this->refresh($client, $second->json('refresh_token')));
+        $firstRefresh = $this->refresh($client, $first->json('refresh_token'));
+        $secondRefresh = $this->refresh($client, $second->json('refresh_token'));
 
-        $this->assertSame($secondClaims->get('auth_time'), $claims->get('auth_time'));
+        $this->assertSame($firstClaims->get('auth_time'), $this->idTokenClaims($firstRefresh)->get('auth_time'));
+        $this->assertSame($secondClaims->get('auth_time'), $this->idTokenClaims($secondRefresh)->get('auth_time'));
+    }
+
+    public function test_refreshing_keeps_session_claims_after_passport_purges_the_access_token(): void
+    {
+        [$client, $initial] = $this->signIn();
+        $initialClaims = $this->idTokenClaims($initial);
+        $originalSession = OidcSession::query()->sole();
+
+        Passport::token()->newQuery()->update(['expires_at' => now()->subDay()]);
+        $this->artisan('passport:purge', ['--expired' => true, '--hours' => 0])->assertSuccessful();
+        $this->assertFalse(Passport::token()->newQuery()->exists());
+        $this->assertTrue(Passport::refreshToken()->newQuery()->exists());
+
+        $this->travel(1)->day();
+        $refreshed = $this->refresh($client, $initial->json('refresh_token'));
+        $refreshed->assertOk();
+        $refreshedClaims = $this->idTokenClaims($refreshed);
+
+        $this->assertSame($initialClaims->get('sid'), $refreshedClaims->get('sid'));
+        $this->assertSame($initialClaims->get('auth_time'), $refreshedClaims->get('auth_time'));
+        $this->assertTrue($originalSession->refresh()->last_seen_at->isToday());
     }
 
     public function test_refreshed_id_token_leaves_out_auth_time_without_an_oidc_session(): void

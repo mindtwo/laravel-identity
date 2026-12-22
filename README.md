@@ -82,7 +82,7 @@ php artisan vendor:publish --tag=identity-config
 ### Upgrading from 0.1
 
 - **Publish and run the new migration** with the `vendor:publish --tag=identity-migrations` and `migrate` commands
-  above. It adds `oidc_session_id` to `oauth_access_tokens`; without it, the token endpoint fails.
+  above. It adds `oidc_session_id` and `oidc_auth_time` to Passport's refresh token table; without it, the token endpoint fails.
 - Tokens issued before the upgrade have no linked session. Their refreshed ID tokens leave out `sid` and
   `auth_time` until the user signs in again.
 - `SessionIdResolver::recover()` now takes the `sid` instead of the user and client. This only matters if you bind
