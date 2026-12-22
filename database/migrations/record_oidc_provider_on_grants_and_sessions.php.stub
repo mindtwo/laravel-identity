@@ -1,0 +1,41 @@
+<?php declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Laravel\Passport\Passport;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        foreach ([Passport::token(), Passport::refreshToken(), new OidcSession] as $model) {
+            $schema = $model->getConnection()->getSchemaBuilder();
+            $tableName = $model->getTable();
+
+            if ($schema->hasColumn($tableName, 'oidc_provider')) {
+                continue;
+            }
+
+            $schema->table($tableName, function (Blueprint $table): void {
+                $table->string('oidc_provider')->nullable();
+            });
+        }
+    }
+
+    public function down(): void
+    {
+        foreach ([Passport::token(), Passport::refreshToken(), new OidcSession] as $model) {
+            $schema = $model->getConnection()->getSchemaBuilder();
+            $tableName = $model->getTable();
+
+            if (! $schema->hasColumn($tableName, 'oidc_provider')) {
+                continue;
+            }
+
+            $schema->table($tableName, function (Blueprint $table): void {
+                $table->dropColumn('oidc_provider');
+            });
+        }
+    }
+};

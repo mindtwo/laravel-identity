@@ -8,6 +8,7 @@ use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use League\OAuth2\Server\Entities\ScopeEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use League\OAuth2\Server\ResponseTypes\BearerTokenResponse;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
@@ -50,18 +51,8 @@ class IdTokenResponseType extends BearerTokenResponse
             return [];
         }
 
-        $user = $this->userProvider->findById($userIdentifier);
-
-        if (! $user instanceof OAuthenticatable) {
-            return [];
-        }
-
         $clientId = $accessToken->getClient()->getIdentifier();
         $client = Passport::clientModel()::query()->find($clientId);
-
-        if ($client === null) {
-            return [];
-        }
 
         if ($this->nonceStore->currentAuthCodeContext() === null) {
             // Host apps may bind their own access token repository, which skips the earlier capture.
@@ -70,18 +61,35 @@ class IdTokenResponseType extends BearerTokenResponse
 
         $nonceData = $this->nonceStore->currentAuthCodeContext();
 
+        if ($client === null || ! $this->userProvider->acceptsClient($client)
+            || ! $this->userProvider->acceptsProvider($this->nonceStore->currentGrantProvider())) {
+            throw OAuthServerException::invalidGrant('The grant is not associated with the issuer user provider.');
+        }
+
+        $user = $this->userProvider->findById($userIdentifier);
+
+        if (! $user instanceof OAuthenticatable) {
+            return [];
+        }
+
+        $provider = $this->userProvider->name();
+        Passport::token()->newQuery()
+            ->whereKey($accessToken->getIdentifier())
+            ->update(['oidc_provider' => $provider]);
+
         if ($nonceData !== null) {
             // Authorization code grant: nonce, sid and auth_time were bound to the code.
             $nonce = $nonceData['nonce'] ?? null;
             $sid = $nonceData['sid'] ?? null;
             $authTimestamp = $nonceData['auth_time'];
 
-            if ($sid !== null && isset($this->refreshToken)) {
+            if (isset($this->refreshToken)) {
                 Passport::refreshToken()->newQuery()
                     ->whereKey($this->refreshToken->getIdentifier())
                     ->update([
                         'oidc_session_id' => $sid,
                         'oidc_auth_time' => $authTimestamp,
+                        'oidc_provider' => $provider,
                     ]);
             }
         } else {

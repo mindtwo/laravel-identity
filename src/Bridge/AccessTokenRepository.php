@@ -6,13 +6,16 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use League\OAuth2\Server\Entities\ScopeEntityInterface;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use Mindtwo\LaravelIdentity\Oidc\NonceStore;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 
 class AccessTokenRepository extends PassportAccessTokenRepository
 {
     public function __construct(
         Dispatcher $events,
         private readonly NonceStore $nonceStore,
+        private readonly UserProvider $userProvider,
     ) {
         parent::__construct($events);
     }
@@ -25,6 +28,11 @@ class AccessTokenRepository extends PassportAccessTokenRepository
         )) {
             // League has finished validating the exchange, including PKCE, before writing tokens here.
             $this->nonceStore->captureAuthCodeContext();
+
+            if ($accessTokenEntity->getUserIdentifier() !== null
+                && ! $this->userProvider->acceptsProvider($this->nonceStore->currentGrantProvider())) {
+                throw OAuthServerException::invalidGrant('The grant is not associated with the issuer user provider.');
+            }
         }
 
         parent::persistNewAccessToken($accessTokenEntity);

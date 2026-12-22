@@ -118,15 +118,15 @@ readonly class TokenIntrospector
             'aud' => $token->client_id,
         ];
 
-        if ($token->user_id !== null) {
-            $user = $this->userProvider->findById($token->user_id);
+        if ($token->user_id !== null && $this->userProvider->acceptsProvider($token->getAttribute('oidc_provider'))) {
+            /** @var Client|null $client */
+            $client = Passport::clientModel()::query()->find($token->client_id);
+            $user = $client !== null && $this->userProvider->acceptsClient($client)
+                ? $this->userProvider->findById($token->user_id)
+                : null;
 
             if ($user instanceof OAuthenticatable) {
-                /** @var Client|null $client */
-                $client = Passport::clientModel()::query()->find($token->client_id);
-                $payload['sub'] = $client !== null
-                    ? $this->subjectResolver->resolve($user, $client)
-                    : (string) $user->getAuthIdentifier();
+                $payload['sub'] = $this->subjectResolver->resolve($user, $client);
 
                 if (method_exists($user, 'getEmailForPasswordReset')) {
                     $payload['username'] = $user->getEmailForPasswordReset();

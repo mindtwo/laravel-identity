@@ -4,9 +4,11 @@ namespace Mindtwo\LaravelIdentity\Http\Controllers;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Laravel\Passport\Bridge\User;
 use Laravel\Passport\Client;
@@ -21,6 +23,7 @@ use League\OAuth2\Server\RequestTypes\AuthorizationRequestInterface;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Events\AuthorizationRequestValidated;
 use Mindtwo\LaravelIdentity\Oidc\AuthRequestContext;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\HttpFoundation\Response;
@@ -33,6 +36,7 @@ class AuthorizationController extends PassportAuthorizationController
         ClientRepository $clients,
         private readonly SessionIdResolver $sidResolver,
         private readonly Dispatcher $events,
+        private readonly UserProvider $userProvider,
     ) {
         parent::__construct($server, $guard, $clients);
     }
@@ -66,6 +70,15 @@ class AuthorizationController extends PassportAuthorizationController
             throw new OAuthServerException(LeagueException::invalidClient($psrRequest));
         }
 
+        $scopes = $this->parseScopes($authRequest);
+        $openid = in_array('openid', array_column($scopes, 'id'), strict: true);
+
+        if ($openid && (! $user instanceof OAuthenticatable
+            || ! $this->userProvider->acceptsUser($user)
+            || ! $this->userProvider->acceptsClient($client))) {
+            throw new OAuthServerException(LeagueException::invalidClient($psrRequest));
+        }
+
         $context = $user instanceof OAuthenticatable
             ? AuthRequestContext::fromRequest($request, $this->resolveAuthTime($user))
             : null;
@@ -94,7 +107,6 @@ class AuthorizationController extends PassportAuthorizationController
         }
 
         $authRequest->setUser(new User((string) $user->getAuthIdentifier()));
-        $scopes = $this->parseScopes($authRequest);
         $skipConsent = ($silent || $prompt->doesntContain('consent'))
             && ($client->skipsAuthorization($user, $scopes) || $this->hasGrantedScopes($user, $client, $scopes));
 
@@ -108,7 +120,8 @@ class AuthorizationController extends PassportAuthorizationController
             $oidcContext = [
                 'nonce' => $context->nonce,
                 'auth_time' => $context->authTime->getTimestamp(),
-                'sid' => $this->sidResolver->forCurrentRequest($user, $client, $context->authTime),
+                'sid' => $openid ? $this->sidResolver->forCurrentRequest($user, $client, $context->authTime) : null,
+                'provider' => $openid ? $this->userProvider->name() : null,
             ];
         }
 
@@ -135,6 +148,23 @@ class AuthorizationController extends PassportAuthorizationController
             'request' => $request,
             'authToken' => $authToken,
         ]);
+    }
+
+    protected function hasGrantedScopes(Authenticatable $user, Client $client, array $scopes): bool
+    {
+        $scopeIds = array_column($scopes, 'id');
+
+        if (! in_array('openid', $scopeIds, strict: true)) {
+            return parent::hasGrantedScopes($user, $client, $scopes);
+        }
+
+        $tokens = $client->tokens()->getQuery()
+            ->where('user_id', $user->getAuthIdentifier())
+            ->where('revoked', false)
+            ->where('expires_at', '>', Date::now());
+        $this->userProvider->constrainRecords($tokens);
+
+        return collect($scopeIds)->diff($tokens->pluck('scopes')->flatten())->isEmpty();
     }
 
     private function effectiveMaxAge(AuthRequestContext $context, Client $client): ?int

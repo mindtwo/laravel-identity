@@ -2,38 +2,74 @@
 
 namespace Mindtwo\LaravelIdentity\Oidc;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Laravel\Passport\Client;
 use Laravel\Passport\Contracts\OAuthenticatable;
-use RuntimeException;
 
 class UserProvider
 {
+    public function name(): ?string
+    {
+        $guard = config('passport.guard');
+        $provider = is_string($guard) ? config("auth.guards.{$guard}.provider") : null;
+
+        return is_string($provider) ? $provider : null;
+    }
+
+    public function acceptsClient(Client $client): bool
+    {
+        return $this->model() !== null
+            && ($client->provider === $this->name()
+                || ($client->provider === null && $this->allowsLegacyIdentity()));
+    }
+
+    public function acceptsUser(OAuthenticatable $user): bool
+    {
+        return $user::class === $this->model();
+    }
+
+    public function acceptsProvider(?string $provider): bool
+    {
+        if ($this->model() === null) {
+            return false;
+        }
+
+        return $provider === null ? $this->allowsLegacyIdentity() : $provider === $this->name();
+    }
+
+    public function constrainRecords(Builder $query): void
+    {
+        $query->where(function (Builder $query): void {
+            $query->where('oidc_provider', $this->name());
+
+            if ($this->allowsLegacyIdentity()) {
+                $query->orWhereNull('oidc_provider');
+            }
+        });
+    }
+
     public function findById(int|string $identifier): ?OAuthenticatable
     {
-        $model = $this->resolveModel();
-        $user = $model::query()->find($identifier);
+        $model = $this->model();
 
-        return $user instanceof OAuthenticatable ? $user : null;
+        return $model !== null ? $model::query()->find($identifier) : null;
+    }
+
+    private function allowsLegacyIdentity(): bool
+    {
+        return count((array) config('auth.providers', [])) === 1;
     }
 
     /**
-     * Resolve the authenticatable model class from the auth provider configuration.
-     * Passport derives users from the guard's provider rather than a dedicated
-     * Passport::userModel(), so we locate the first OAuthenticatable provider model.
-     *
-     * @return class-string<Model&OAuthenticatable>
+     * @return class-string<Model&OAuthenticatable>|null
      */
-    private function resolveModel(): string
+    private function model(): ?string
     {
-        foreach ((array) config('auth.providers', []) as $provider) {
-            $model = $provider['model'] ?? null;
+        $provider = $this->name();
+        $model = $provider !== null ? config("auth.providers.{$provider}.model") : null;
 
-            if (is_string($model) && is_a($model, OAuthenticatable::class, allow_string: true)) {
-                // @var class-string<\Illuminate\Database\Eloquent\Model&OAuthenticatable> $model
-                return $model;
-            }
-        }
-
-        throw new RuntimeException('No auth provider with an OAuthenticatable Eloquent model is configured.');
+        return is_string($model) && is_a($model, Model::class, allow_string: true)
+            && is_a($model, OAuthenticatable::class, allow_string: true) ? $model : null;
     }
 }

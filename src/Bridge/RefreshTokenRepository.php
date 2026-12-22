@@ -18,7 +18,9 @@ class RefreshTokenRepository extends PassportRefreshTokenRepository
             ->useWritePdo()
             ->whereKey($tokenId)
             ->where('revoked', false)
-            ->first(['oidc_session_id', 'oidc_auth_time']);
+            ->first(['oidc_session_id', 'oidc_auth_time', 'oidc_provider']);
+
+        request()->attributes->set('identity.refresh_provider', $this->previousToken?->getAttribute('oidc_provider'));
 
         return ! $this->previousToken instanceof RefreshToken;
     }
@@ -31,13 +33,15 @@ class RefreshTokenRepository extends PassportRefreshTokenRepository
         parent::persistNewRefreshToken($refreshTokenEntity);
 
         $sessionId = $previousToken?->getAttribute('oidc_session_id');
+        $provider = $previousToken?->getAttribute('oidc_provider');
 
-        if ($sessionId !== null) {
+        if ($sessionId !== null || $provider !== null) {
             Passport::refreshToken()->newQuery()
                 ->whereKey($refreshTokenEntity->getIdentifier())
                 ->update([
                     'oidc_session_id' => $sessionId,
                     'oidc_auth_time' => $previousToken?->getAttribute('oidc_auth_time'),
+                    'oidc_provider' => $provider,
                 ]);
         }
     }

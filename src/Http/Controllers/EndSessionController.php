@@ -46,9 +46,9 @@ class EndSessionController
      */
     public function show(EndSessionRequest $request): Response
     {
-        $user = $request->user();
+        $user = $this->guard->user();
 
-        if (! $user instanceof OAuthenticatable) {
+        if (! $user instanceof OAuthenticatable || ! $this->userProvider->acceptsUser($user)) {
             return $this->redirectWithoutSession($request);
         }
 
@@ -73,9 +73,9 @@ class EndSessionController
      */
     public function logout(EndSessionRequest $request): Response
     {
-        $user = $request->user();
+        $user = $this->guard->user();
 
-        if (! $user instanceof OAuthenticatable) {
+        if (! $user instanceof OAuthenticatable || ! $this->userProvider->acceptsUser($user)) {
             return $this->redirectWithoutSession($request);
         }
 
@@ -101,7 +101,7 @@ class EndSessionController
     private function validatedRequest(EndSessionRequest $request): LogoutRequest
     {
         try {
-            return $this->validator->validate(
+            $logout = $this->validator->validate(
                 $request->input('id_token_hint'),
                 $request->input('post_logout_redirect_uri'),
                 $request->input('state'),
@@ -110,6 +110,10 @@ class EndSessionController
         } catch (InvalidRpLogoutRequest) {
             abort(400, 'Invalid logout request.');
         }
+
+        abort_unless($this->userProvider->acceptsClient($logout->client), 400, 'Invalid logout request.');
+
+        return $logout;
     }
 
     /**
@@ -121,6 +125,17 @@ class EndSessionController
     {
         if ($logout->subject === '') {
             return;
+        }
+
+        if (! $this->userProvider->acceptsProvider(null)) {
+            $userId = $logout->sid !== null
+                ? $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client)
+                : null;
+            abort_unless(
+                $userId !== null && (string) $userId === (string) $user->getAuthIdentifier(),
+                403,
+                'The id_token_hint does not identify an active session for the current user.',
+            );
         }
 
         $expected = $this->subjectResolver->resolve($user, $logout->client);

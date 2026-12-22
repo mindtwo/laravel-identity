@@ -65,7 +65,7 @@ composer require mindtwo/laravel-identity
 ```
 
 Run Passport's installer first (if you have not already), then publish this package's migrations and run 
-them. The migrations alter Passport's `oauth_clients` and `oauth_access_tokens` tables.
+them. The migrations create `oidc_sessions` and alter Passport's client, access token, and refresh token tables.
 
 ```bash
 php artisan passport:install
@@ -98,6 +98,19 @@ php artisan vendor:publish --tag=identity-config
   through the consent screen fail.
 - If you bind a custom `AccessTokenRepository`, extend `Mindtwo\LaravelIdentity\Bridge\AccessTokenRepository`. With Passport's
   own class, a missing context is only detected after the tokens have been saved.
+
+### User providers
+
+The issuer uses the user provider of the browser guard configured in `passport.guard`.
+Configure the `api` guard to use that same provider for UserInfo. If the application has
+multiple user providers, set each OIDC client's Passport `provider` to the issuer's provider.
+In that setup, UserInfo requires a bearer token, and RP logout hints must reference an active OIDC session.
+
+On upgrade, publish and run the migration that adds `oidc_provider` to access tokens,
+refresh tokens, and OIDC sessions. Existing records without a provider still work in
+single-provider applications. In applications with multiple providers, users with older
+grants need to sign in again to get a new grant and OIDC session. Custom session ID
+resolvers must scope session lookup and revocation to the issuer's provider.
 
 ## Quick start
 

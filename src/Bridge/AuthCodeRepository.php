@@ -31,6 +31,7 @@ class AuthCodeRepository extends PassportAuthCodeRepository
                 $data['nonce'] ?? null,
                 new DateTimeImmutable()->setTimestamp($data['auth_time']),
                 $data['sid'] ?? null,
+                $data['provider'] ?? null,
             );
         }
     }

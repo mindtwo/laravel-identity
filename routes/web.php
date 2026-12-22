@@ -17,5 +17,5 @@ Route::post('/oauth/logout', [EndSessionController::class, 'logout'])
     ->name('identity.end_session.confirm');
 
 Route::get('/oauth/logout/frontchannel', [FrontChannelLogoutController::class, 'show'])
-    ->middleware(['web', 'auth'])
+    ->middleware(['web', 'auth:'.config('passport.guard')])
     ->name('identity.frontchannel_logout');

@@ -7,11 +7,13 @@ use Illuminate\Http\Request;
 use Laravel\Passport\Client;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 
 class SidManager implements SessionIdResolver
 {
     public function __construct(
         private readonly Request $request,
+        private readonly UserProvider $userProvider,
     ) {}
 
     public function forCurrentRequest(OAuthenticatable $user, Client $client, DateTimeImmutable $authTime): string
@@ -20,7 +22,9 @@ class SidManager implements SessionIdResolver
         $userId = $user->getAuthIdentifier();
         $clientId = (string) $client->getKey();
 
-        $session = OidcSession::firstOrCreate(
+        $sessions = OidcSession::query();
+        $this->userProvider->constrainRecords($sessions);
+        $session = $sessions->firstOrCreate(
             [
                 'user_id' => $userId,
                 'client_id' => $clientId,
@@ -31,11 +35,13 @@ class SidManager implements SessionIdResolver
                 'auth_time' => $authTime,
                 'created_at' => now(),
                 'last_seen_at' => now(),
+                'oidc_provider' => $this->userProvider->name(),
             ],
         );
 
         if ($session->wasRecentlyCreated === false) {
             $session->last_seen_at = now();
+            $session->oidc_provider = $this->userProvider->name();
             $session->saveQuietly();
         }
 
@@ -44,10 +50,11 @@ class SidManager implements SessionIdResolver
 
     public function recover(string $sid): ?array
     {
-        $session = OidcSession::query()
+        $sessions = OidcSession::query()
             ->whereKey($sid)
-            ->whereNull('revoked_at')
-            ->first();
+            ->whereNull('revoked_at');
+        $this->userProvider->constrainRecords($sessions);
+        $session = $sessions->first();
 
         if ($session === null) {
             return null;
@@ -66,17 +73,27 @@ class SidManager implements SessionIdResolver
 
     public function findActiveSessionUserId(string $sid, Client $client): int|string|null
     {
-        return OidcSession::query()
+        if (! $this->userProvider->acceptsClient($client)) {
+            return null;
+        }
+
+        $sessions = OidcSession::query()
             ->whereKey($sid)
             ->where('client_id', (string) $client->getKey())
-            ->whereNull('revoked_at')
-            ->value('user_id');
+            ->whereNull('revoked_at');
+        $this->userProvider->constrainRecords($sessions);
+
+        return $sessions->value('user_id');
     }
 
     public function invalidate(OAuthenticatable $user): void
     {
-        OidcSession::where('user_id', $user->getAuthIdentifier())
-            ->whereNull('revoked_at')
-            ->update(['revoked_at' => now()]);
+        if (! $this->userProvider->acceptsUser($user)) {
+            return;
+        }
+
+        $sessions = OidcSession::where('user_id', $user->getAuthIdentifier())->whereNull('revoked_at');
+        $this->userProvider->constrainRecords($sessions);
+        $sessions->update(['revoked_at' => now()]);
     }
 }

@@ -25,11 +25,13 @@ class NonceStore
         ?string $nonce,
         DateTimeImmutable $authTime,
         ?string $sid = null,
+        ?string $provider = null,
     ): void {
         $this->cache->put(self::PREFIX.$authCodeId, [
             'nonce' => $nonce,
             'auth_time' => $authTime->getTimestamp(),
             'sid' => $sid,
+            'provider' => $provider,
         ], self::TTL);
     }
 
@@ -76,10 +78,16 @@ class NonceStore
     }
 
     /**
-     * @return array{nonce: ?string, auth_time: int, sid: ?string}|null
+     * @return array{nonce: ?string, auth_time: int, sid: ?string, provider?: ?string}|null
      */
     public function currentAuthCodeContext(): ?array
     {
         return request()->attributes->get('identity.token_auth_context');
+    }
+
+    public function currentGrantProvider(): ?string
+    {
+        return $this->currentAuthCodeContext()['provider']
+            ?? request()->attributes->get('identity.refresh_provider');
     }
 }
