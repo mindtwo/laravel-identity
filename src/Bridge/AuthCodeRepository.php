@@ -9,9 +9,8 @@ use Mindtwo\LaravelIdentity\Oidc\NonceStore;
 
 /**
  * Extends Passport's auth code repository to carry the OIDC nonce and auth_time
- * from the authorization request (stashed in the session) onto the issued auth
- * code, and to expose the auth code identifier during token exchange so the
- * id_token can resolve its nonce.
+ * from the authorization request onto the issued auth code, and to expose the
+ * auth code identifier during token exchange so the id_token can resolve its nonce.
  */
 class AuthCodeRepository extends PassportAuthCodeRepository
 {
@@ -23,8 +22,9 @@ class AuthCodeRepository extends PassportAuthCodeRepository
     {
         parent::persistNewAuthCode($authCodeEntity);
 
-        // Runs within the (web) authorization request, so the session is available.
-        $data = session()->pull('identity.oidc_auth');
+        $attributes = request()->attributes;
+        $data = $attributes->get('identity.oidc_auth');
+        $attributes->remove('identity.oidc_auth');
 
         if (is_array($data)) {
             $this->nonceStore->bindToAuthCode(
