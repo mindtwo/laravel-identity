@@ -70,15 +70,15 @@ class AuthorizationController extends PassportAuthorizationController
             ? AuthRequestContext::fromRequest($request, $this->resolveAuthTime($user))
             : null;
         $promptedForLogin = $request->session()->get('promptedForLogin', false);
-        $loginRequested = ! $silent && $prompt->contains('login');
         $stale = $context instanceof AuthRequestContext
             && $this->mustReauthenticate($this->effectiveMaxAge($context, $client), $context->authTime);
 
-        if (! $promptedForLogin && ($loginRequested || $stale)) {
-            if ($silent) {
-                throw OAuthServerException::loginRequired($authRequest);
-            }
+        // A leftover promptedForLogin flag must not let silent requests skip max_age.
+        if ($silent && $stale) {
+            throw OAuthServerException::loginRequired($authRequest);
+        }
 
+        if (! $silent && ! $promptedForLogin && ($prompt->contains('login') || $stale)) {
             $this->guard->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

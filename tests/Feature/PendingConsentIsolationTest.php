@@ -103,6 +103,20 @@ final class PendingConsentIsolationTest extends TestCase
         $this->assertSame('nonce-A', $claims->get('nonce'));
     }
 
+    public function test_silent_request_enforces_max_age_during_a_pending_login(): void
+    {
+        $client = $this->createClient();
+        $this->withSession(['promptedForLogin' => true]);
+
+        $response = $this->authorize($client, 'nonce-A', ['prompt' => 'none', 'max_age' => 0]);
+
+        $response->assertRedirect();
+        $this->assertStringContainsString('error=login_required', $response->headers->get('Location'));
+        $this->assertAuthenticated();
+        $this->assertTrue(session('promptedForLogin'));
+        $this->assertSame(0, Passport::authCode()->count());
+    }
+
     public function test_interactive_reauthentication_clears_the_previous_sessions_pending_consent(): void
     {
         Route::middleware('web')->get('/login', fn (): string => 'login')->name('login');
