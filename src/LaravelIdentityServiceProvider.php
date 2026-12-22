@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Str;
 use Laravel\Passport\Bridge\AuthCodeRepository as PassportAuthCodeRepository;
 use Laravel\Passport\Bridge\RefreshTokenRepository as PassportRefreshTokenRepository;
+use Laravel\Passport\Http\Controllers\ApproveAuthorizationController as PassportApproveAuthorizationController;
 use Laravel\Passport\Http\Controllers\AuthorizationController as PassportAuthorizationController;
+use Laravel\Passport\Http\Controllers\DenyAuthorizationController as PassportDenyAuthorizationController;
 use Laravel\Passport\Passport;
 use Laravel\Passport\Scope;
 use Mindtwo\LaravelIdentity\Bridge\AuthCodeRepository;
@@ -20,7 +22,9 @@ use Mindtwo\LaravelIdentity\Contracts\ScopeRegistrar;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
 use Mindtwo\LaravelIdentity\Discovery\DefaultDiscoveryBuilder;
+use Mindtwo\LaravelIdentity\Http\Controllers\ApproveAuthorizationController;
 use Mindtwo\LaravelIdentity\Http\Controllers\AuthorizationController;
+use Mindtwo\LaravelIdentity\Http\Controllers\DenyAuthorizationController;
 use Mindtwo\LaravelIdentity\Http\Controllers\EndSessionController;
 use Mindtwo\LaravelIdentity\Introspection\TokenIntrospector;
 use Mindtwo\LaravelIdentity\Jwks\JwksBuilder;
@@ -55,8 +59,9 @@ class LaravelIdentityServiceProvider extends PackageServiceProvider
 
     public function packageRegistered(): void
     {
-        // Swap Passport's authorization controller with ours.
         $this->app->bind(PassportAuthorizationController::class, AuthorizationController::class);
+        $this->app->bind(PassportApproveAuthorizationController::class, ApproveAuthorizationController::class);
+        $this->app->bind(PassportDenyAuthorizationController::class, DenyAuthorizationController::class);
 
         // Mirror Passport's contextual StatefulGuard binding for our controllers.
         $this->app->when([AuthorizationController::class, EndSessionController::class])
