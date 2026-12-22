@@ -9,8 +9,7 @@ use Mindtwo\LaravelIdentity\Oidc\NonceStore;
 
 /**
  * Extends Passport's auth code repository to carry the OIDC nonce and auth_time
- * from the authorization request onto the issued auth code, and to expose the
- * auth code identifier during token exchange so the id_token can resolve its nonce.
+ * from the authorization request onto the issued auth code.
  */
 class AuthCodeRepository extends PassportAuthCodeRepository
 {
@@ -26,11 +25,11 @@ class AuthCodeRepository extends PassportAuthCodeRepository
         $data = $attributes->get('identity.oidc_auth');
         $attributes->remove('identity.oidc_auth');
 
-        if (is_array($data)) {
+        if (is_array($data) && is_int($data['auth_time'] ?? null)) {
             $this->nonceStore->bindToAuthCode(
                 $authCodeEntity->getIdentifier(),
                 $data['nonce'] ?? null,
-                new DateTimeImmutable()->setTimestamp((int) ($data['auth_time'] ?? time())),
+                new DateTimeImmutable()->setTimestamp($data['auth_time']),
                 $data['sid'] ?? null,
             );
         }
@@ -38,9 +37,18 @@ class AuthCodeRepository extends PassportAuthCodeRepository
 
     public function revokeAuthCode(string $codeId): void
     {
-        // Called during code → token exchange, before the id_token is built.
-        $this->nonceStore->rememberAuthCode($codeId);
-
         parent::revokeAuthCode($codeId);
+        $this->nonceStore->completeAuthCodeExchange($codeId);
+    }
+
+    public function isAuthCodeRevoked(string $codeId): bool
+    {
+        $revoked = parent::isAuthCodeRevoked($codeId);
+
+        if (! $revoked) {
+            $this->nonceStore->rememberAuthCode($codeId);
+        }
+
+        return $revoked;
     }
 }

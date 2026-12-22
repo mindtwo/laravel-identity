@@ -90,6 +90,14 @@ php artisan vendor:publish --tag=identity-config
 - If you bind a custom `SessionIdResolver`, update `recover()` to take the `sid` instead of the user and client.
   Implement `findActiveSessionUserId(string $sid, Client $client): int|string|null` for logout without a web session.
   Return the owner ID for an active session of that client, or `null` if it is missing, revoked, or belongs to another client.
+- **Use a cache that all your servers share.** The nonce, `auth_time` and `sid` are kept in the default cache store until the
+  authorization code is exchanged. If they are missing, `openid` code exchanges now fail with a logged `server_error`
+  instead of returning an incomplete ID token. Clearing the cache during a deploy therefore interrupts sign-ins in progress.
+- If you replaced Passport's `ApproveAuthorizationController`, extend
+  `Mindtwo\LaravelIdentity\Http\Controllers\ApproveAuthorizationController` instead. Otherwise `openid` sign-ins that go
+  through the consent screen fail.
+- If you bind a custom `AccessTokenRepository`, extend `Mindtwo\LaravelIdentity\Bridge\AccessTokenRepository`. With Passport's
+  own class, a missing context is only detected after the tokens have been saved.
 
 ## Quick start
 
