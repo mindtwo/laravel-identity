@@ -19,9 +19,7 @@ class UserProvider
 
     public function acceptsClient(Client $client): bool
     {
-        return $this->model() !== null
-            && ($client->provider === $this->name()
-                || ($client->provider === null && $this->allowsLegacyIdentity()));
+        return $this->acceptsProvider($client->provider);
     }
 
     public function acceptsUser(OAuthenticatable $user): bool
