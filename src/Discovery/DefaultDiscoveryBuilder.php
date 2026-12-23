@@ -2,6 +2,9 @@
 
 namespace Mindtwo\LaravelIdentity\Discovery;
 
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
+use InvalidArgumentException;
 use Mindtwo\LaravelIdentity\Contracts\DiscoveryDocumentBuilder;
 use Mindtwo\LaravelIdentity\Contracts\KeyResolver;
 use Mindtwo\LaravelIdentity\Contracts\ScopeRegistrar;
@@ -17,17 +20,21 @@ class DefaultDiscoveryBuilder implements DiscoveryDocumentBuilder
     public function build(): array
     {
         $issuer = Identity::issuer();
+        $origin = $this->issuerOrigin($issuer);
+        $urls = clone URL::getFacadeRoot();
+        $urls->setRequest(Request::create($origin));
+        $urls->useOrigin($origin);
 
         // Drop only absent (null) values — false booleans like
         // *_parameter_supported must remain in the document.
         return array_filter([
             'issuer' => $issuer,
-            'authorization_endpoint' => route('passport.authorizations.authorize'),
-            'token_endpoint' => route('passport.token'),
-            'userinfo_endpoint' => route('identity.userinfo'),
-            'jwks_uri' => route('identity.jwks'),
-            'end_session_endpoint' => route('identity.end_session'),
-            'introspection_endpoint' => route('identity.introspect'),
+            'authorization_endpoint' => $origin.$urls->route('passport.authorizations.authorize', absolute: false),
+            'token_endpoint' => $origin.$urls->route('passport.token', absolute: false),
+            'userinfo_endpoint' => $origin.$urls->route('identity.userinfo', absolute: false),
+            'jwks_uri' => $origin.$urls->route('identity.jwks', absolute: false),
+            'end_session_endpoint' => $origin.$urls->route('identity.end_session', absolute: false),
+            'introspection_endpoint' => $origin.$urls->route('identity.introspect', absolute: false),
             'response_types_supported' => ['code'],
             'response_modes_supported' => ['query'],
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
@@ -52,5 +59,18 @@ class DefaultDiscoveryBuilder implements DiscoveryDocumentBuilder
             'frontchannel_logout_supported' => true,
             'frontchannel_logout_session_supported' => true,
         ], static fn (array|bool|string $value): bool => $value !== null);
+    }
+
+    private function issuerOrigin(string $issuer): string
+    {
+        $parts = parse_url($issuer);
+        $scheme = mb_strtolower($parts['scheme'] ?? '');
+        $host = $parts['host'] ?? null;
+
+        if (! in_array($scheme, ['http', 'https'], strict: true) || $host === null) {
+            throw new InvalidArgumentException('The OIDC issuer must be an absolute HTTP or HTTPS URL.');
+        }
+
+        return $scheme.'://'.$host.(isset($parts['port']) ? ':'.$parts['port'] : '');
     }
 }
