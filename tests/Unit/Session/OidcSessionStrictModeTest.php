@@ -12,13 +12,13 @@ use Mindtwo\LaravelIdentity\Tests\TestCase;
  * turn on preventSilentlyDiscardingAttributes, which would throw a MassAssignmentException
  * and 500 the /oauth/authorize flow unless `revoked_at` is fillable.
  */
-class OidcSessionStrictModeTest extends TestCase
+final class OidcSessionStrictModeTest extends TestCase
 {
     public function test_oidc_session_can_be_created_and_revoked_under_strict_mode(): void
     {
         $session = OidcSession::create([
             'user_id' => '1',
-            'client_id' => 'client-1',
+            'client_id' => '00000000-0000-4000-8000-000000000001',
             'laravel_session_id' => 'session-1',
             'auth_time' => now(),
             'created_at' => now(),

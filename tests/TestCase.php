@@ -18,7 +18,7 @@ abstract class TestCase extends BaseTestCase
         Identity::reset();
 
         Factory::guessFactoryNamesUsing(
-            fn (string $modelName) => 'Mindtwo\LaravelIdentity\Tests\Factories\\'.class_basename($modelName).'Factory',
+            fn (string $modelName): string => 'Mindtwo\LaravelIdentity\Tests\Factories\\'.class_basename($modelName).'Factory',
         );
     }
 
@@ -32,6 +32,8 @@ abstract class TestCase extends BaseTestCase
 
     protected function defineDatabaseMigrations(): void
     {
+        // PostgreSQL keeps the tables of the previous test.
+        $this->artisan('db:wipe', ['--database' => 'testing'])->run();
         $this->loadLaravelMigrations();
         $this->loadMigrationsFrom(__DIR__.'/../vendor/laravel/passport/database/migrations');
         $this->artisan('migrate', ['--database' => 'testing'])->run();
@@ -48,11 +50,19 @@ abstract class TestCase extends BaseTestCase
     {
         $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', [
-            'driver' => 'sqlite',
-            'database' => ':memory:',
-            'prefix' => '',
-        ]);
+        // SQLite compares any two column types, PostgreSQL doesn't, so CI runs the suite on both.
+        $app['config']->set('database.connections.testing', getenv('TEST_DB') === 'pgsql'
+            ? [
+                ...$app['config']->get('database.connections.pgsql'),
+                // Tests wipe it, so DB_URL must not lead anywhere else.
+                'url' => null,
+                'database' => 'laravel_identity_test',
+            ]
+            : [
+                'driver' => 'sqlite',
+                'database' => ':memory:',
+                'prefix' => '',
+            ]);
         $app['config']->set('auth.guards.api', [
             'driver' => 'passport',
             'provider' => 'users',
