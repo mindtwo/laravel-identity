@@ -37,28 +37,29 @@ class AuthenticateClient
 
     private function resolveClient(Request $request): ?Client
     {
-        // client_secret_basic: Authorization: Basic base64(client_id:client_secret)
-        if ($request->hasHeader('Authorization')) {
-            $header = $request->header('Authorization', '');
+        $header = $request->header('Authorization');
 
-            if (str_starts_with($header, 'Basic ')) {
-                $decoded = base64_decode(mb_substr($header, 6), true);
-                [$clientId, $clientSecret] = explode(':', $decoded, 2) + [1 => ''];
+        if (is_string($header) && str_starts_with($header, 'Basic ')) {
+            $decoded = base64_decode(mb_substr($header, 6), true);
 
-                return $this->validateClient($clientId, $clientSecret);
+            if ($decoded === false) {
+                return null;
             }
+
+            [$clientId, $clientSecret] = explode(':', $decoded, 2) + [1 => null];
+
+            return $this->validateClient($clientId, $clientSecret);
         }
 
-        // client_secret_post
-        if ($request->filled('client_id') && $request->filled('client_secret')) {
-            return $this->validateClient($request->input('client_id'), $request->input('client_secret'));
-        }
-
-        return null;
+        return $this->validateClient($request->input('client_id'), $request->input('client_secret'));
     }
 
-    private function validateClient(string $clientId, string $secret): ?Client
+    private function validateClient(mixed $clientId, mixed $secret): ?Client
     {
+        if (! is_string($clientId) || $clientId === '' || ! is_string($secret) || $secret === '') {
+            return null;
+        }
+
         $client = Passport::clientModel()::query()->find($clientId);
 
         if ($client === null || $client->revoked) {

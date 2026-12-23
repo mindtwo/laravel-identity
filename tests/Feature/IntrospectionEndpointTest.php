@@ -14,13 +14,21 @@ use Psr\Http\Message\ServerRequestInterface;
 
 final class IntrospectionEndpointTest extends TestCase
 {
-    public function test_active_token_returns_rfc7662_payload(): void
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_active_token_returns_rfc7662_payload_with_either_client_auth_method(bool $basic): void
     {
         [$client, $accessToken] = $this->issueAccessToken();
+        $parameters = ['token' => $accessToken];
 
-        $response = $this->withBasicAuth((string) $client->getKey(), $client->plainSecret)
-            ->postJson('/oauth/introspect', ['token' => $accessToken]);
+        if ($basic) {
+            $this->withBasicAuth((string) $client->getKey(), $client->plainSecret);
+        } else {
+            $parameters['client_id'] = (string) $client->getKey();
+            $parameters['client_secret'] = $client->plainSecret;
+        }
 
+        $response = $this->post('/oauth/introspect', $parameters);
         $response->assertOk();
         $response->assertJson([
             'active' => true,
@@ -66,6 +74,31 @@ final class IntrospectionEndpointTest extends TestCase
         [, $accessToken] = $this->issueAccessToken();
 
         $this->postJson('/oauth/introspect', ['token' => $accessToken])->assertStatus(401);
+    }
+
+    #[TestWith(['invalid-base64', false])]
+    #[TestWith(['missing-secret', true])]
+    #[TestWith(['client:', true])]
+    public function test_malformed_basic_credentials_are_unauthorized(string $credentials, bool $encode): void
+    {
+        $encoded = $encode ? base64_encode($credentials) : $credentials;
+
+        $this->withHeader('Authorization', 'Basic '.$encoded)
+            ->post('/oauth/introspect')
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'invalid_client')
+            ->assertHeader('WWW-Authenticate', 'Basic realm="identity"');
+    }
+
+    #[TestWith([['client'], 'secret'])]
+    #[TestWith(['client', ['secret']])]
+    #[TestWith(['client', ''])]
+    public function test_malformed_post_credentials_are_unauthorized(mixed $clientId, mixed $secret): void
+    {
+        $this->post('/oauth/introspect', ['client_id' => $clientId, 'client_secret' => $secret])
+            ->assertUnauthorized()
+            ->assertJsonPath('error', 'invalid_client')
+            ->assertHeader('WWW-Authenticate', 'Basic realm="identity"');
     }
 
     protected function getEnvironmentSetUp($app): void
