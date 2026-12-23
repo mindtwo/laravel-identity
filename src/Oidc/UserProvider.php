@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Laravel\Passport\Client;
 use Laravel\Passport\Contracts\OAuthenticatable;
+use RuntimeException;
 
 class UserProvider
 {
@@ -29,10 +30,6 @@ class UserProvider
 
     public function acceptsProvider(?string $provider): bool
     {
-        if ($this->model() === null) {
-            return false;
-        }
-
         return $provider === null ? $this->allowsLegacyIdentity() : $provider === $this->name();
     }
 
@@ -49,9 +46,7 @@ class UserProvider
 
     public function findById(int|string $identifier): ?OAuthenticatable
     {
-        $model = $this->model();
-
-        return $model !== null ? $model::query()->find($identifier) : null;
+        return $this->model()::query()->find($identifier);
     }
 
     private function allowsLegacyIdentity(): bool
@@ -65,14 +60,21 @@ class UserProvider
     }
 
     /**
-     * @return class-string<Model&OAuthenticatable>|null
+     * @return class-string<Model&OAuthenticatable>
      */
-    private function model(): ?string
+    private function model(): string
     {
         $provider = $this->name();
         $model = $provider !== null ? config("auth.providers.{$provider}.model") : null;
 
-        return is_string($model) && is_a($model, Model::class, allow_string: true)
-            && is_a($model, OAuthenticatable::class, allow_string: true) ? $model : null;
+        if (! is_string($model) || ! is_a($model, Model::class, allow_string: true)
+            || ! is_a($model, OAuthenticatable::class, allow_string: true)) {
+            throw new RuntimeException(
+                'The user provider of the `passport.guard` guard must use an Eloquent model that implements '
+                .OAuthenticatable::class.'.',
+            );
+        }
+
+        return $model;
     }
 }

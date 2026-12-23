@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -19,11 +20,13 @@ use Mindtwo\LaravelIdentity\Contracts\ClaimProvider;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\RevokeOidcTokensOnLogout;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\OtherTestUser;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
+use RuntimeException;
 
 final class IssuerUserProviderTest extends TestCase
 {
@@ -70,6 +73,16 @@ final class IssuerUserProviderTest extends TestCase
             ->assertOk()
             ->assertJsonPath('active', true)
             ->assertJsonPath('username', $user->email);
+    }
+
+    public function test_a_provider_model_without_oauthenticatable_fails_loudly(): void
+    {
+        config(['auth.providers.users.model' => User::class]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('must use an Eloquent model that implements');
+
+        $this->app->make(UserProvider::class)->acceptsUser(new TestUser);
     }
 
     public function test_oidc_authorization_requires_a_client_assigned_to_the_issuer_provider(): void
