@@ -94,6 +94,19 @@ final class IssuerUserProviderTest extends TestCase
         $this->authorize($this->client(['provider' => null]), $user)->assertRedirect();
     }
 
+    public function test_a_non_passport_api_guard_on_another_provider_rejects_legacy_clients(): void
+    {
+        // Passport resolves users of clients without a provider through the `api` guard, whatever its driver.
+        config([
+            'auth.guards' => Arr::except(config('auth.guards'), 'other-api'),
+            'auth.guards.api' => ['driver' => 'session', 'provider' => 'other'],
+        ]);
+        $user = $this->createOverlappingUsers();
+
+        $this->authorize($this->client(['provider' => null]), $user)->assertUnauthorized();
+        $this->assertFalse(Passport::authCode()->newQuery()->exists());
+    }
+
     public function test_userinfo_requires_a_bearer_token_when_the_app_has_multiple_providers(): void
     {
         $user = $this->createOverlappingUsers();
