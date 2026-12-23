@@ -85,14 +85,15 @@ final class AuthorizationContextTest extends TestCase
             ->assertJsonMissingPath('id_token')->assertJsonMissingPath('access_token');
     }
 
-    public function test_context_without_auth_time_is_rejected(): void
+    public function test_legacy_context_without_a_verified_authentication_time_is_rejected(): void
     {
         $client = $this->createClient();
         $code = $this->codeFrom($this->authorize($client, 'incomplete'));
         $key = 'identity:nonce:'.Passport::authCode()->sole()->getKey();
         $context = app('cache')->get($key);
         $this->assertIsArray($context);
-        unset($context['auth_time']);
+        $context['auth_time'] = $context['authenticated_at'];
+        unset($context['authenticated_at']);
         app('cache')->put($key, $context, 600);
 
         $this->exchange($client, $code)->assertStatus(500)
@@ -158,7 +159,11 @@ final class AuthorizationContextTest extends TestCase
     {
         $this->app->bind(
             PassportAccessTokenRepository::class,
-            fn ($app): PassportAccessTokenRepository => new class($app->make(Dispatcher::class)) extends PassportAccessTokenRepository {},
+            function ($app): PassportAccessTokenRepository {
+                $events = $app->make(Dispatcher::class);
+
+                return new class($events) extends PassportAccessTokenRepository {};
+            },
         );
     }
 
@@ -173,7 +178,7 @@ final class AuthorizationContextTest extends TestCase
             'email' => 'test@example.com',
             'password' => bcrypt('secret'),
         ]);
-        $user->setAuthTime(new DateTimeImmutable('2026-01-02T03:04:05Z'));
+        $user->recordAuthenticationTime(new DateTimeImmutable('2026-01-02T03:04:05Z'));
         $this->actingAs($user);
 
         return $client;

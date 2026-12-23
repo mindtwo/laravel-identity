@@ -61,7 +61,7 @@ final class PendingConsentIsolationTest extends TestCase
         $initial = $this->exchange($client, $this->codeFrom($this->approve($token)));
         $claims = $this->claims($initial);
         $this->assertSame('nonce-A', $claims->get('nonce'));
-        $this->assertSame($context['context']['auth_time'], $claims->get('auth_time'));
+        $this->assertSame($context['context']['authenticated_at'], $claims->get('auth_time'));
         $this->assertSame($context['context']['sid'], $claims->get('sid'));
         $refreshed = $this->claims($this->refresh($client, $initial->json('refresh_token')));
         $this->assertSame($claims->get('sid'), $refreshed->get('sid'));
@@ -270,7 +270,7 @@ final class PendingConsentIsolationTest extends TestCase
             'email' => 'test@example.com',
             'password' => bcrypt('secret'),
         ]);
-        $user->setAuthTime(new DateTimeImmutable('2026-01-02T03:04:05Z'));
+        $user->recordAuthenticationTime(new DateTimeImmutable('2026-01-02T03:04:05Z'));
         $this->actingAs($user);
 
         return $client;

@@ -19,7 +19,7 @@ use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\LogoutRequest;
 use Mindtwo\LaravelIdentity\Logout\RpInitiatedLogoutValidator;
 use Mindtwo\LaravelIdentity\Oidc\UserProvider;
-use RuntimeException;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -40,32 +40,38 @@ class EndSessionController
         private readonly StatefulGuard $guard,
     ) {}
 
-    /**
-     * GET: show the confirmation screen for a non-first-party client, otherwise
-     * proceed to log out.
-     */
     public function show(EndSessionRequest $request): Response
     {
-        $user = $request->user();
+        $user = $this->guard->user();
 
-        if (! $user instanceof OAuthenticatable) {
+        if (! $user instanceof OAuthenticatable || ! $this->userProvider->acceptsUser($user)) {
             return $this->redirectWithoutSession($request);
         }
 
-        if (! $this->hasRpContext($request)) {
-            return $this->endSession($request, $user, client: null, redirectUri: null, state: null);
+        $logout = $this->hasRpContext($request) ? $this->validatedRequest($request) : null;
+
+        if ($logout instanceof LogoutRequest) {
+            $this->assertSubjectMatchesUser($user, $logout);
+
+            // A first-party hint naming this user's active session in this browser is the RP's own
+            // logout, so it needs no confirmation (RP-Initiated Logout §2).
+            $hinted = $this->userFromHint($logout);
+            $ownSession = $hinted instanceof OAuthenticatable
+                && (string) $hinted->getAuthIdentifier() === (string) $user->getAuthIdentifier()
+                && $this->belongsToThisBrowser((string) $logout->sid, $request);
+
+            if ($ownSession) {
+                return $this->endSession(
+                    $request,
+                    $user,
+                    $logout->client,
+                    $logout->postLogoutRedirectUri,
+                    $logout->state,
+                );
+            }
         }
 
-        $logout = $this->validatedRequest($request);
-        $this->assertSubjectMatchesUser($user, $logout);
-
-        // RP-Initiated Logout §6: confirm with the End-User before logging out,
-        // unless the client is trusted (first-party).
-        if (! Identity::clientIsFirstParty($logout->client)) {
-            return $this->confirmationScreen($request, $logout);
-        }
-
-        return $this->endSession($request, $user, $logout->client, $logout->postLogoutRedirectUri, $logout->state);
+        return $this->confirmationScreen($request, $logout);
     }
 
     /**
@@ -73,9 +79,9 @@ class EndSessionController
      */
     public function logout(EndSessionRequest $request): Response
     {
-        $user = $request->user();
+        $user = $this->guard->user();
 
-        if (! $user instanceof OAuthenticatable) {
+        if (! $user instanceof OAuthenticatable || ! $this->userProvider->acceptsUser($user)) {
             return $this->redirectWithoutSession($request);
         }
 
@@ -101,7 +107,7 @@ class EndSessionController
     private function validatedRequest(EndSessionRequest $request): LogoutRequest
     {
         try {
-            return $this->validator->validate(
+            $logout = $this->validator->validate(
                 $request->input('id_token_hint'),
                 $request->input('post_logout_redirect_uri'),
                 $request->input('state'),
@@ -110,6 +116,10 @@ class EndSessionController
         } catch (InvalidRpLogoutRequest) {
             abort(400, 'Invalid logout request.');
         }
+
+        abort_unless($this->userProvider->acceptsClient($logout->client), 400, 'Invalid logout request.');
+
+        return $logout;
     }
 
     /**
@@ -123,6 +133,17 @@ class EndSessionController
             return;
         }
 
+        if (! $this->userProvider->allowsLegacyIdentity()) {
+            $userId = $logout->sid !== null
+                ? $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client)
+                : null;
+            abort_unless(
+                $userId !== null && (string) $userId === (string) $user->getAuthIdentifier(),
+                403,
+                'The id_token_hint does not identify an active session for the current user.',
+            );
+        }
+
         $expected = $this->subjectResolver->resolve($user, $logout->client);
 
         if (! hash_equals($expected, $logout->subject)) {
@@ -130,20 +151,14 @@ class EndSessionController
         }
     }
 
-    private function confirmationScreen(EndSessionRequest $request, LogoutRequest $logout): Response
+    private function confirmationScreen(EndSessionRequest $request, ?LogoutRequest $logout): Response
     {
-        $view = Identity::$endSessionView;
-
-        if ($view === null) {
-            throw new RuntimeException(
-                'Register a logout confirmation view via Identity::endSessionView() in your AppServiceProvider.',
-            );
-        }
+        $view = ($logout instanceof LogoutRequest ? Identity::$endSessionView : null) ?? 'identity::logout-confirm';
 
         return new ViewResponse($view, [
-            'client' => $logout->client,
+            'client' => $logout?->client,
             'request' => $logout,
-            'state' => $logout->state,
+            'state' => $logout?->state,
         ])->toResponse($request);
     }
 
@@ -243,6 +258,18 @@ class EndSessionController
         $userId = $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client);
 
         return $userId !== null ? $this->userProvider->findById($userId) : null;
+    }
+
+    /**
+     * A hint from another device must not end this browser's session unconfirmed. Custom session ID
+     * resolvers that do not use this table fall back to the confirmation screen.
+     */
+    private function belongsToThisBrowser(string $sid, EndSessionRequest $request): bool
+    {
+        return OidcSession::query()
+            ->whereKey($sid)
+            ->where('laravel_session_id', $request->session()->getId())
+            ->exists();
     }
 
     private function finalRedirectUrl(?string $uri, ?string $state): ?string

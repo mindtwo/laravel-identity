@@ -25,12 +25,14 @@ class AuthCodeRepository extends PassportAuthCodeRepository
         $data = $attributes->get('identity.oidc_auth');
         $attributes->remove('identity.oidc_auth');
 
-        if (is_array($data) && is_int($data['auth_time'] ?? null)) {
+        if (is_array($data) && array_key_exists('authenticated_at', $data)) {
+            $timestamp = $data['authenticated_at'];
             $this->nonceStore->bindToAuthCode(
                 $authCodeEntity->getIdentifier(),
                 $data['nonce'] ?? null,
-                new DateTimeImmutable()->setTimestamp($data['auth_time']),
+                is_int($timestamp) ? new DateTimeImmutable()->setTimestamp($timestamp) : null,
                 $data['sid'] ?? null,
+                $data['provider'] ?? null,
             );
         }
     }

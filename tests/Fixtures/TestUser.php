@@ -2,11 +2,12 @@
 
 namespace Mindtwo\LaravelIdentity\Tests\Fixtures;
 
-use DateTimeImmutable;
+use DateTimeInterface;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\HasApiTokens;
 use Mindtwo\LaravelIdentity\Contracts\ClaimProvider;
+use Mindtwo\LaravelIdentity\Oidc\AuthRequestContext;
 
 class TestUser extends Authenticatable implements ClaimProvider, OAuthenticatable
 {
@@ -14,16 +15,15 @@ class TestUser extends Authenticatable implements ClaimProvider, OAuthenticatabl
     protected $table = 'users';
     protected $fillable = ['name', 'email', 'password'];
     protected $hidden = ['password', 'remember_token'];
-    protected DateTimeImmutable $authTime;
 
-    public function getAuthTime(): DateTimeImmutable
+    public function recordAuthenticationTime(DateTimeInterface $time): void
     {
-        return $this->authTime ?? new DateTimeImmutable;
-    }
-
-    public function setAuthTime(DateTimeImmutable $time): void
-    {
-        $this->authTime = $time;
+        session()->put(AuthRequestContext::SESSION_AUTHENTICATION, [
+            'guard' => 'web',
+            'user' => (string) $this->getAuthIdentifier(),
+            'at' => $time->getTimestamp(),
+        ]);
+        session()->save();
     }
 
     public function getClaims(OAuthenticatable $user, array $scopes): array

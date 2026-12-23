@@ -2,10 +2,19 @@
 
 namespace Mindtwo\LaravelIdentity;
 
+use Illuminate\Auth\Events\CurrentDeviceLogout;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
 use Laravel\Passport\Bridge\AuthCodeRepository as PassportAuthCodeRepository;
@@ -36,6 +45,7 @@ use Mindtwo\LaravelIdentity\Jwt\KeyResolvers\ConfigKeyResolver;
 use Mindtwo\LaravelIdentity\Jwt\KeyResolvers\PassportKeyResolver;
 use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\RpInitiatedLogoutValidator;
+use Mindtwo\LaravelIdentity\Oidc\AuthRequestContext;
 use Mindtwo\LaravelIdentity\Oidc\ClaimAggregator;
 use Mindtwo\LaravelIdentity\Oidc\IdTokenResponseType;
 use Mindtwo\LaravelIdentity\Oidc\NonceStore;
@@ -111,6 +121,46 @@ class LaravelIdentityServiceProvider extends PackageServiceProvider
 
     public function packageBooted(): void
     {
+        RateLimiter::for('identity.introspect', static fn (Request $request): Limit => Limit::perMinute(
+            max(1, (int) config('identity.introspection_rate_limit', 600)),
+        )->by($request->ip() ?? 'unknown'));
+
+        Event::listen(Login::class, function (Login $event): void {
+            if ($event->guard !== config('passport.guard')) {
+                return;
+            }
+
+            $guard = Auth::guard($event->guard);
+
+            if (! $guard instanceof SessionGuard) {
+                return;
+            }
+
+            if ($event->remember && $guard->viaRemember()) {
+                $guard->getSession()->forget(AuthRequestContext::SESSION_AUTHENTICATION);
+
+                return;
+            }
+
+            $guard->getSession()->put(AuthRequestContext::SESSION_AUTHENTICATION, [
+                'guard' => $event->guard,
+                'user' => (string) $event->user->getAuthIdentifier(),
+                'at' => Date::now()->getTimestamp(),
+            ]);
+        });
+
+        Event::listen([Logout::class, CurrentDeviceLogout::class], function (CurrentDeviceLogout|Logout $event): void {
+            if ($event->guard !== config('passport.guard')) {
+                return;
+            }
+
+            $guard = Auth::guard($event->guard);
+
+            if ($guard instanceof SessionGuard) {
+                $guard->getSession()->forget(AuthRequestContext::SESSION_AUTHENTICATION);
+            }
+        });
+
         // Expose the front-channel logout mechanism as <x-identity::front-channel-logout>
         // so apps can embed it in their own page instead of reimplementing the iframes.
         Blade::anonymousComponentNamespace('identity::components', 'identity');

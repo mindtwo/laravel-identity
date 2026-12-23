@@ -5,6 +5,7 @@ namespace Mindtwo\LaravelIdentity\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Mindtwo\LaravelIdentity\Contracts\DiscoveryDocumentBuilder;
+use Mindtwo\LaravelIdentity\Identity;
 
 class DiscoveryController
 {
@@ -17,7 +18,11 @@ class DiscoveryController
         $ttl = (int) config('identity.discovery_cache_ttl', 3_600);
 
         $document = $ttl > 0
-            ? Cache::remember('identity:discovery', $ttl, fn (): array => $this->builder->build())
+            ? Cache::remember(
+                'identity:discovery:'.hash('sha256', Identity::issuer()),
+                $ttl,
+                fn (): array => $this->builder->build(),
+            )
             : $this->builder->build();
 
         return response()->json($document)

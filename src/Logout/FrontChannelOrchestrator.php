@@ -7,10 +7,15 @@ use Laravel\Passport\Client;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use Mindtwo\LaravelIdentity\Identity;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 
 class FrontChannelOrchestrator
 {
+    public function __construct(
+        private readonly UserProvider $userProvider,
+    ) {}
+
     /**
      * Build a front-channel logout iframe URL for every active OIDC session the
      * user holds with a client that registered a front-channel logout URI.
@@ -22,10 +27,15 @@ class FrontChannelOrchestrator
      */
     public function buildIframeUrls(OAuthenticatable $user): array
     {
-        $sessions = OidcSession::query()
+        if (! $this->userProvider->acceptsUser($user)) {
+            return [];
+        }
+
+        $query = OidcSession::query()
             ->where('user_id', $user->getAuthIdentifier())
-            ->whereNull('revoked_at')
-            ->get();
+            ->whereNull('revoked_at');
+        $this->userProvider->constrainRecords($query);
+        $sessions = $query->get();
 
         if ($sessions->isEmpty()) {
             return [];
@@ -43,7 +53,7 @@ class FrontChannelOrchestrator
         foreach ($sessions as $session) {
             $client = $clients->get((string) $session->client_id);
 
-            if ($client instanceof Client) {
+            if ($client instanceof Client && $this->userProvider->acceptsClient($client)) {
                 $urls[] = $this->buildIframeUrl($client, $session->id);
             }
         }

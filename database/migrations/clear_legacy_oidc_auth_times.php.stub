@@ -1,0 +1,22 @@
+<?php declare(strict_types=1);
+
+use Illuminate\Database\Migrations\Migration;
+use Laravel\Passport\Passport;
+
+return new class extends Migration
+{
+    public function getConnection(): ?string
+    {
+        return Passport::refreshToken()->getConnectionName();
+    }
+
+    public function up(): void
+    {
+        // Earlier versions could store the authorization request time instead of the login time.
+        Passport::refreshToken()->newQuery()
+            ->whereNotNull('oidc_auth_time')
+            ->update(['oidc_auth_time' => null]);
+    }
+
+    public function down(): void {}
+};

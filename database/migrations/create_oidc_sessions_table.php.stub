@@ -3,16 +3,24 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
 
 return new class extends Migration
 {
+    public function getConnection(): ?string
+    {
+        return new OidcSession()->getConnectionName();
+    }
+
     public function up(): void
     {
-        if (Schema::hasTable('oidc_sessions')) {
+        $schema = Schema::connection($this->getConnection());
+
+        if ($schema->hasTable('oidc_sessions')) {
             return;
         }
 
-        Schema::create('oidc_sessions', function (Blueprint $table): void {
+        $schema->create('oidc_sessions', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->string('user_id')->index();
             $table->uuid('client_id')->index();
@@ -28,6 +36,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('oidc_sessions');
+        Schema::connection($this->getConnection())->dropIfExists('oidc_sessions');
     }
 };

@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $id The `sid` claim value.
  * @property string $laravel_session_id
  * @property Carbon $last_seen_at
+ * @property string|null $oidc_provider
  * @property Carbon|null $revoked_at
  * @property string|int $user_id
  */
@@ -29,6 +30,7 @@ class OidcSession extends Model
         'created_at',
         'last_seen_at',
         'revoked_at',
+        'oidc_provider',
     ];
     protected $casts = [
         'auth_time' => 'datetime',
@@ -36,4 +38,10 @@ class OidcSession extends Model
         'last_seen_at' => 'datetime',
         'revoked_at' => 'datetime',
     ];
+
+    public function getConnectionName(): ?string
+    {
+        // Refresh tokens reference these rows, so keep them on Passport's connection.
+        return parent::getConnectionName() ?? config('passport.connection');
+    }
 }

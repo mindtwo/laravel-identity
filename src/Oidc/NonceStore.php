@@ -23,13 +23,15 @@ class NonceStore
     public function bindToAuthCode(
         string $authCodeId,
         ?string $nonce,
-        DateTimeImmutable $authTime,
+        ?DateTimeImmutable $authTime,
         ?string $sid = null,
+        ?string $provider = null,
     ): void {
         $this->cache->put(self::PREFIX.$authCodeId, [
             'nonce' => $nonce,
-            'auth_time' => $authTime->getTimestamp(),
+            'authenticated_at' => $authTime?->getTimestamp(),
             'sid' => $sid,
+            'provider' => $provider,
         ], self::TTL);
     }
 
@@ -53,7 +55,8 @@ class NonceStore
 
         $context = $this->cache->get(self::PREFIX.$authCodeId);
 
-        if (! is_array($context) || ! is_int($context['auth_time'] ?? null)) {
+        if (! is_array($context) || ! array_key_exists('authenticated_at', $context)
+            || ($context['authenticated_at'] !== null && ! is_int($context['authenticated_at']))) {
             $exception = OAuthServerException::serverError('OIDC authorization context unavailable');
             // Passport wraps this in an HttpResponseException, which Laravel never logs.
             report($exception);
@@ -76,10 +79,16 @@ class NonceStore
     }
 
     /**
-     * @return array{nonce: ?string, auth_time: int, sid: ?string}|null
+     * @return array{nonce: ?string, authenticated_at: ?int, sid: ?string, provider?: ?string}|null
      */
     public function currentAuthCodeContext(): ?array
     {
         return request()->attributes->get('identity.token_auth_context');
+    }
+
+    public function currentGrantProvider(): ?string
+    {
+        return $this->currentAuthCodeContext()['provider']
+            ?? request()->attributes->get('identity.refresh_provider');
     }
 }

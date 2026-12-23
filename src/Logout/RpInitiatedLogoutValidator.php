@@ -76,15 +76,11 @@ class RpInitiatedLogoutValidator
             }
         }
 
-        // Resolve client from aud or client_id param.
-        $clientId = $clientIdParam;
+        $audiences = (array) $aud;
+        $clientId = $clientIdParam ?? ($audiences[0] ?? null);
 
-        if ($clientId === null) {
-            $clientId = is_array($aud) ? ($aud[0] ?? null) : $aud;
-        }
-
-        if (empty($clientId)) {
-            throw new InvalidRpLogoutRequest('Cannot determine client from id_token_hint.');
+        if (empty($clientId) || ! in_array($clientId, $audiences, strict: true)) {
+            throw new InvalidRpLogoutRequest('The client does not match the id_token_hint audience.');
         }
 
         $client = Passport::clientModel()::query()->find($clientId);
@@ -112,9 +108,9 @@ class RpInitiatedLogoutValidator
         ?string $postLogoutRedirectUri,
         ?string $state,
     ): LogoutRequest {
-        $client = Passport::clientModel()::query()->find($clientId);
+        $client = Identity::findClient($clientId);
 
-        if ($client === null) {
+        if (! $client instanceof Client) {
             throw new InvalidRpLogoutRequest("Unknown client: {$clientId}");
         }
 

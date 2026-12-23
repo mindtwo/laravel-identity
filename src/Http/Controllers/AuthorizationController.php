@@ -3,10 +3,11 @@
 namespace Mindtwo\LaravelIdentity\Http\Controllers;
 
 use DateTimeImmutable;
-use DateTimeInterface;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 use Laravel\Passport\Bridge\User;
 use Laravel\Passport\Client;
@@ -21,18 +22,22 @@ use League\OAuth2\Server\RequestTypes\AuthorizationRequestInterface;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Events\AuthorizationRequestValidated;
 use Mindtwo\LaravelIdentity\Oidc\AuthRequestContext;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthorizationController extends PassportAuthorizationController
 {
+    private const string LOGIN_CHALLENGE = 'identity.login_challenge';
+
     public function __construct(
         AuthorizationServer $server,
         StatefulGuard $guard,
         ClientRepository $clients,
         private readonly SessionIdResolver $sidResolver,
         private readonly Dispatcher $events,
+        private readonly UserProvider $userProvider,
     ) {
         parent::__construct($server, $guard, $clients);
     }
@@ -57,7 +62,7 @@ class AuthorizationController extends PassportAuthorizationController
                 throw OAuthServerException::loginRequired($authRequest);
             }
 
-            $this->promptForLogin($request);
+            $this->requireLogin($request);
         }
 
         $client = $this->clients->findActive($authRequest->getClient()->getIdentifier());
@@ -66,26 +71,40 @@ class AuthorizationController extends PassportAuthorizationController
             throw new OAuthServerException(LeagueException::invalidClient($psrRequest));
         }
 
-        $context = $user instanceof OAuthenticatable
-            ? AuthRequestContext::fromRequest($request, $this->resolveAuthTime($user))
-            : null;
-        $promptedForLogin = $request->session()->get('promptedForLogin', false);
-        $stale = $context instanceof AuthRequestContext
-            && $this->mustReauthenticate($this->effectiveMaxAge($context, $client), $context->authTime);
+        $scopes = $this->parseScopes($authRequest);
+        $openid = in_array('openid', array_column($scopes, 'id'), strict: true);
 
-        // A leftover promptedForLogin flag must not let silent requests skip max_age.
-        if ($silent && $stale) {
+        if ($openid && (! $user instanceof OAuthenticatable
+            || ! $this->userProvider->acceptsUser($user)
+            || ! $this->userProvider->acceptsClient($client))) {
+            throw new OAuthServerException(LeagueException::invalidClient($psrRequest));
+        }
+
+        $authTime = $this->resolveAuthTime($request, $user);
+        $context = $user instanceof OAuthenticatable
+            ? AuthRequestContext::fromRequest($request, $authTime)
+            : null;
+        $maxAge = $context instanceof AuthRequestContext ? $this->effectiveMaxAge($context, $client) : null;
+        $requiresLogin = $prompt->contains('login') || $maxAge === 0;
+        $stale = $this->isStale($maxAge, $authTime);
+
+        if ($silent && ($stale || $requiresLogin)) {
             throw OAuthServerException::loginRequired($authRequest);
         }
 
-        if (! $silent && ! $promptedForLogin && ($prompt->contains('login') || $stale)) {
-            $this->guard->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-            $this->promptForLogin($request);
-        }
-
         if (! $silent) {
+            $challenge = $request->session()->pull(self::LOGIN_CHALLENGE);
+            $completedLogin = $authTime instanceof DateTimeImmutable && is_array($challenge)
+                && $challenge['url'] === $request->fullUrl()
+                && $authTime->getTimestamp() >= $challenge['at'];
+
+            if ($stale || ($requiresLogin && ! $completedLogin)) {
+                $this->guard->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                $this->requireLogin($request);
+            }
+
             $request->session()->forget('promptedForLogin');
         }
 
@@ -94,7 +113,6 @@ class AuthorizationController extends PassportAuthorizationController
         }
 
         $authRequest->setUser(new User((string) $user->getAuthIdentifier()));
-        $scopes = $this->parseScopes($authRequest);
         $skipConsent = ($silent || $prompt->doesntContain('consent'))
             && ($client->skipsAuthorization($user, $scopes) || $this->hasGrantedScopes($user, $client, $scopes));
 
@@ -107,8 +125,9 @@ class AuthorizationController extends PassportAuthorizationController
         if ($user instanceof OAuthenticatable && $context instanceof AuthRequestContext) {
             $oidcContext = [
                 'nonce' => $context->nonce,
-                'auth_time' => $context->authTime->getTimestamp(),
-                'sid' => $this->sidResolver->forCurrentRequest($user, $client, $context->authTime),
+                'authenticated_at' => $context->authTime?->getTimestamp(),
+                'sid' => $openid ? $this->sidResolver->forCurrentRequest($user, $client, $context->authTime) : null,
+                'provider' => $openid ? $this->userProvider->name() : null,
             ];
         }
 
@@ -137,6 +156,37 @@ class AuthorizationController extends PassportAuthorizationController
         ]);
     }
 
+    // Only reuse consent from grants of the issuer's provider.
+    protected function hasGrantedScopes(Authenticatable $user, Client $client, array $scopes): bool
+    {
+        $scopeIds = array_column($scopes, 'id');
+
+        if (! in_array('openid', $scopeIds, strict: true)) {
+            return parent::hasGrantedScopes($user, $client, $scopes);
+        }
+
+        $tokens = $client->tokens()->getQuery()
+            ->where('user_id', $user->getAuthIdentifier())
+            ->where('revoked', false)
+            ->where('expires_at', '>', Date::now());
+        $this->userProvider->constrainRecords($tokens);
+
+        return collect($scopeIds)->diff($tokens->pluck('scopes')->flatten())->isEmpty();
+    }
+
+    private function isStale(?int $maxAge, ?DateTimeImmutable $authTime): bool
+    {
+        if ($maxAge === null) {
+            return false;
+        }
+
+        if (! $authTime instanceof DateTimeImmutable) {
+            return true;
+        }
+
+        return $maxAge !== 0 && Date::now()->getTimestamp() - $authTime->getTimestamp() > $maxAge;
+    }
+
     private function effectiveMaxAge(AuthRequestContext $context, Client $client): ?int
     {
         if ($context->maxAge !== null) {
@@ -150,31 +200,25 @@ class AuthorizationController extends PassportAuthorizationController
         return null;
     }
 
-    private function mustReauthenticate(?int $maxAge, DateTimeImmutable $authTime): bool
+    private function requireLogin(Request $request): never
     {
-        if ($maxAge === null) {
-            return false;
-        }
-
-        $elapsed = new DateTimeImmutable()->getTimestamp() - $authTime->getTimestamp();
-
-        return $elapsed > $maxAge;
+        $request->session()->put(self::LOGIN_CHALLENGE, [
+            'url' => $request->fullUrl(),
+            'at' => Date::now()->getTimestamp(),
+        ]);
+        $this->promptForLogin($request);
     }
 
-    private function resolveAuthTime(OAuthenticatable $user): DateTimeImmutable
+    private function resolveAuthTime(Request $request, Authenticatable $user): ?DateTimeImmutable
     {
-        if (method_exists($user, 'getAuthTime')) {
-            $authTime = $user->getAuthTime();
+        $authentication = $request->session()->get(AuthRequestContext::SESSION_AUTHENTICATION);
 
-            if ($authTime instanceof DateTimeInterface) {
-                return DateTimeImmutable::createFromInterface($authTime);
-            }
-
-            if (is_int($authTime)) {
-                return new DateTimeImmutable()->setTimestamp($authTime);
-            }
+        if (! is_array($authentication) || ($authentication['guard'] ?? null) !== config('passport.guard')
+            || ($authentication['user'] ?? null) !== (string) $user->getAuthIdentifier()
+            || ! is_int($authentication['at'] ?? null) || $authentication['at'] > Date::now()->getTimestamp()) {
+            return null;
         }
 
-        return new DateTimeImmutable;
+        return new DateTimeImmutable()->setTimestamp($authentication['at']);
     }
 }

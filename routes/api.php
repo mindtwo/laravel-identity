@@ -19,5 +19,5 @@ Route::match(['get', 'post'], '/oauth/userinfo', [UserInfoController::class, 'sh
     ->name('identity.userinfo');
 
 Route::post('/oauth/introspect', [IntrospectionController::class, 'introspect'])
-    ->middleware(AuthenticateClient::class)
+    ->middleware(['throttle:identity.introspect', AuthenticateClient::class])
     ->name('identity.introspect');

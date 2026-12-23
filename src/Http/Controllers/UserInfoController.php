@@ -9,25 +9,37 @@ use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
 use Mindtwo\LaravelIdentity\Oidc\ClaimAggregator;
+use Mindtwo\LaravelIdentity\Oidc\UserProvider;
 
 class UserInfoController
 {
     public function __construct(
         private readonly ClaimAggregator $claimAggregator,
         private readonly SubjectIdentifierResolver $subjectResolver,
+        private readonly UserProvider $userProvider,
     ) {}
 
     public function show(Request $request): JsonResponse
     {
-        /** @var OAuthenticatable $user */
         $user = $request->user();
+        abort_unless(
+            $user instanceof OAuthenticatable
+            && config('auth.guards.api.provider') === $this->userProvider->name()
+            && $this->userProvider->acceptsUser($user),
+            403,
+        );
+
         $token = $user->token();
-        // The validated token carries its scopes and client; reading `scopes` or `client_id`
-        // instead would load the token row. A transient (cookie) token carries neither.
         $scopes = $token instanceof AccessToken ? $token->oauth_scopes : [];
         $clientId = $token instanceof AccessToken ? $token->oauth_client_id : null;
 
         $client = $clientId !== null ? Passport::clientModel()::query()->find($clientId) : null;
+        abort_unless(
+            ($clientId === null || ($client !== null && $this->userProvider->acceptsClient($client)))
+            && $this->userProvider->acceptsProvider($token instanceof AccessToken ? $token->oidc_provider : null),
+            403,
+        );
+
         $subject = $client !== null
             ? $this->subjectResolver->resolve($user, $client)
             : (string) $user->getAuthIdentifier();

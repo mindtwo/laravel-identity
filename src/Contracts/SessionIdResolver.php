@@ -9,17 +9,15 @@ use Laravel\Passport\Contracts\OAuthenticatable;
 interface SessionIdResolver
 {
     /**
-     * Return (or create) the stable `sid` for the current request context,
-     * recording the authentication time so it can be replayed on refresh.
+     * Return the stable `sid` for the current request and record the authentication
+     * time when known.
      */
-    public function forCurrentRequest(OAuthenticatable $user, Client $client, DateTimeImmutable $authTime): string;
+    public function forCurrentRequest(OAuthenticatable $user, Client $client, ?DateTimeImmutable $authTime): string;
 
     /**
-     * Recover the original `auth_time` of an active session — used when reissuing
-     * an id_token on the refresh_token grant, where no web session or authorization
-     * code is available. Marks the session as seen, since a refresh is activity.
+     * Recover an active session and mark it as seen when a refresh token is used.
      *
-     * @return array{sid: string, auth_time: int}|null
+     * @return array{sid: string, auth_time: ?int}|null
      */
     public function recover(string $sid): ?array;
 

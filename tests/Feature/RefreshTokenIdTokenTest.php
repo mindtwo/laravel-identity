@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use DateTimeImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
@@ -11,6 +12,8 @@ use Lcobucci\JWT\Token\DataSet;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\Token\Plain;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
+use Mindtwo\LaravelIdentity\Events\UserLoggedOut;
+use Mindtwo\LaravelIdentity\Logout\RevokeOidcTokensOnLogout;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
@@ -18,6 +21,95 @@ use Mindtwo\LaravelIdentity\Tests\TestCase;
 
 final class RefreshTokenIdTokenTest extends TestCase
 {
+    public function test_opt_in_logout_revokes_access_and_refresh_tokens_for_the_users_oidc_grants(): void
+    {
+        $this->app->tag(RevokeOidcTokensOnLogout::class, 'identity.logout_listeners');
+        [$client, $initial, $user] = $this->signIn('openid profile');
+        $downscoped = $this->refresh($client, $initial->json('refresh_token'), 'profile')->assertOk();
+        $oidc = $this->authorizeClient($client, $user)->assertOk();
+        $plainOauth = $this->authorizeClient($client, $user, 'profile')->assertOk();
+        $otherUser = TestUser::query()->create([
+            'name' => 'Other user',
+            'email' => 'other@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+        $unrelated = $this->authorizeClient($client, $otherUser)->assertOk();
+
+        $this->actingAs($user, 'web')->post(route('identity.end_session.confirm'))->assertRedirect('/');
+
+        $this->withToken($oidc->json('access_token'))->getJson('/oauth/userinfo')->assertUnauthorized();
+        $this->withoutHeader('Authorization');
+        $this->refresh($client, $oidc->json('refresh_token'))
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
+        $this->refresh($client, $downscoped->json('refresh_token'), 'profile')
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $this->withBasicAuth((string) $client->getKey(), $client->plainSecret);
+        $this->postJson('/oauth/introspect', ['token' => $downscoped->json('access_token')])
+            ->assertOk()
+            ->assertExactJson(['active' => false]);
+        $this->postJson('/oauth/introspect', ['token' => $plainOauth->json('access_token')])
+            ->assertOk()
+            ->assertJsonPath('active', true);
+        $this->postJson('/oauth/introspect', ['token' => $unrelated->json('access_token')])
+            ->assertOk()
+            ->assertJsonPath('active', true);
+
+        $this->withoutHeader('Authorization');
+        $this->refresh($client, $plainOauth->json('refresh_token'), 'profile')->assertOk();
+        $this->refresh($client, $unrelated->json('refresh_token'))->assertOk();
+    }
+
+    public function test_opt_in_logout_revokes_a_refresh_token_after_the_access_token_is_purged(): void
+    {
+        $this->app->tag(RevokeOidcTokensOnLogout::class, 'identity.logout_listeners');
+        [$client, $initial] = $this->signIn();
+        Passport::token()->newQuery()->sole()->delete();
+        $this->assertTrue(Passport::refreshToken()->newQuery()->exists());
+
+        $this->post(route('identity.end_session.confirm'))->assertRedirect('/');
+
+        $this->refresh($client, $initial->json('refresh_token'))
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
+    }
+
+    public function test_logout_revokes_grants_without_binding_the_full_session_history(): void
+    {
+        [$client, $initial, $user] = $this->signIn('openid profile');
+        $this->refresh($client, $initial->json('refresh_token'), 'profile')->assertOk();
+        $session = OidcSession::query()->sole()->getAttributes();
+        OidcSession::query()->insert(array_map(
+            fn (int $number): array => array_replace($session, [
+                'id' => sprintf('00000000-0000-4000-8000-%012x', $number),
+            ]),
+            range(1, 510),
+        ));
+
+        DB::connection('testing')->beforeExecuting(function (string $query, array $bindings): void {
+            $this->assertLessThanOrEqual(505, count($bindings), $query);
+        });
+
+        $this->app->make(RevokeOidcTokensOnLogout::class)->handle(new UserLoggedOut($user, null));
+
+        $this->assertFalse(Passport::token()->newQuery()->where('revoked', false)->exists());
+        $this->assertFalse(Passport::refreshToken()->newQuery()->where('revoked', false)->exists());
+    }
+
+    public function test_logout_keeps_passport_tokens_valid_without_the_opt_in_listener(): void
+    {
+        [$client, $initial] = $this->signIn();
+
+        $this->post(route('identity.end_session.confirm'))->assertRedirect('/');
+        $this->assertNotNull(OidcSession::query()->sole()->revoked_at);
+
+        $this->withToken($initial->json('access_token'))->getJson('/oauth/userinfo')->assertOk();
+        $this->withoutHeader('Authorization');
+        $this->refresh($client, $initial->json('refresh_token'))->assertOk();
+    }
+
     public function test_refreshing_an_openid_token_reissues_an_id_token(): void
     {
         $client = Client::factory()->create([
@@ -84,7 +176,7 @@ final class RefreshTokenIdTokenTest extends TestCase
 
         // Pin the original authentication moment to a fixed point in the past.
         $originalAuthTime = new DateTimeImmutable('2020-01-02T03:04:05+00:00');
-        $user->setAuthTime($originalAuthTime);
+        $user->recordAuthenticationTime($originalAuthTime);
 
         $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
             'client_id' => $client->getKey(),
@@ -176,7 +268,9 @@ final class RefreshTokenIdTokenTest extends TestCase
 
     public function test_refreshing_keeps_each_authorizations_auth_time_in_the_same_web_session(): void
     {
-        $this->withCookie(config('session.cookie'), str_repeat('a', 40));
+        $sessionId = str_repeat('a', 40);
+        $this->withCookie(config('session.cookie'), $sessionId);
+        session()->setId($sessionId);
         $this->travelTo('2026-01-01 10:00:00');
         [$client, $first, $user] = $this->signIn();
         $firstClaims = $this->idTokenClaims($first);
@@ -192,6 +286,19 @@ final class RefreshTokenIdTokenTest extends TestCase
 
         $this->assertSame($firstClaims->get('auth_time'), $this->idTokenClaims($firstRefresh)->get('auth_time'));
         $this->assertSame($secondClaims->get('auth_time'), $this->idTokenClaims($secondRefresh)->get('auth_time'));
+    }
+
+    public function test_clearing_legacy_refresh_time_preserves_the_grant_and_session_id(): void
+    {
+        [$client, $initial] = $this->signIn();
+        $claims = $this->idTokenClaims($initial);
+        $this->assertNotNull($claims->get('auth_time'));
+        (require __DIR__.'/../../database/migrations/clear_legacy_oidc_auth_times.php.stub')->up();
+
+        $refreshed = $this->idTokenClaims($this->refresh($client, $initial->json('refresh_token')));
+
+        $this->assertFalse($refreshed->has('auth_time'));
+        $this->assertSame($claims->get('sid'), $refreshed->get('sid'));
     }
 
     public function test_refreshing_keeps_session_claims_without_the_original_access_token(): void
@@ -264,7 +371,7 @@ final class RefreshTokenIdTokenTest extends TestCase
     {
         // Tests share one application, but the resolver keeps the request it was built with.
         $this->app->forgetInstance(SessionIdResolver::class);
-        $user->setAuthTime(now()->toDateTimeImmutable());
+        $user->recordAuthenticationTime(now());
 
         $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
             'client_id' => $client->getKey(),
