@@ -51,6 +51,20 @@ class EndSessionController
 
         if ($logout instanceof LogoutRequest) {
             $this->assertSubjectMatchesUser($user, $logout);
+
+            // A first-party hint naming this user's active session is the RP's own
+            // logout, so it needs no confirmation (RP-Initiated Logout §2).
+            $hinted = $this->userFromHint($logout);
+
+            if ($hinted instanceof OAuthenticatable && (string) $hinted->getAuthIdentifier() === (string) $user->getAuthIdentifier()) {
+                return $this->endSession(
+                    $request,
+                    $user,
+                    $logout->client,
+                    $logout->postLogoutRedirectUri,
+                    $logout->state,
+                );
+            }
         }
 
         return $this->confirmationScreen($request, $logout);

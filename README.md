@@ -232,9 +232,9 @@ Send the user to `identity.end_session` with an `id_token_hint` (or `client_id`)
 matched against the current user through the same subject resolver used at issuance, so pairwise subjects work correctly.
 If you send both `id_token_hint` and `client_id`, the ID token's audience must include that client.
 
-A signed-in browser visiting `GET /oauth/logout` sees a confirmation screen, including for
-[first-party clients](#first-party-clients). Visiting the page leaves the session active. The confirmation form
-submits a CSRF-protected POST to `identity.end_session.confirm`.
+A signed-in browser visiting `GET /oauth/logout` sees a confirmation screen, unless a
+[first-party client](#first-party-clients) sends an `id_token_hint` for the user's active session. Visiting the page
+leaves the session active. The confirmation form submits a CSRF-protected POST to `identity.end_session.confirm`.
 
 The package provides a default confirmation page for both local and RP-initiated logout. To customize the
 RP-initiated confirmation page, register a view:

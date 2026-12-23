@@ -49,6 +49,8 @@ final class IdTokenHintLogoutTest extends TestCase
         ])->json('id_token');
 
         $this->assertNotNull($idToken);
+        // A third-party client needs the End-User's confirmation even with a valid hint.
+        $client->forceFill(['first_party' => false])->save();
 
         $parameters = [
             'client_id' => (string) $client->getKey(),
@@ -73,6 +75,42 @@ final class IdTokenHintLogoutTest extends TestCase
         $this->post(route('identity.end_session.confirm'), $parameters)
             ->assertRedirect('https://app.example.com/bye?state=xyz');
         Event::assertDispatchedOnce(UserLoggedOut::class);
+    }
+
+    public function test_a_first_party_hint_for_the_current_session_logs_out_without_confirmation(): void
+    {
+        Event::fake([UserLoggedOut::class]);
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $idToken = $this->issueIdToken($client, $user);
+
+        $this->get(route('identity.end_session', [
+            'id_token_hint' => $idToken,
+            'post_logout_redirect_uri' => 'https://app.example.com/bye',
+            'state' => 'xyz',
+        ]))->assertRedirect('https://app.example.com/bye?state=xyz');
+
+        $this->assertGuest();
+        Event::assertDispatchedOnce(UserLoggedOut::class);
+        $this->assertNotNull(OidcSession::query()->sole()->revoked_at);
+    }
+
+    public function test_a_first_party_hint_for_an_ended_session_still_requires_confirmation(): void
+    {
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $idToken = $this->issueIdToken($client, $user);
+        $this->post(route('identity.end_session.confirm'), ['id_token_hint' => $idToken])->assertRedirect('/');
+        $this->endWebSession();
+        $this->issueIdToken($client, $user);
+        Event::fake([UserLoggedOut::class]);
+
+        $this->get(route('identity.end_session', ['id_token_hint' => $idToken]))
+            ->assertOk()
+            ->assertSee('Confirm sign-out');
+
+        $this->assertAuthenticatedAs($user);
+        Event::assertNotDispatched(UserLoggedOut::class);
     }
 
     public function test_logout_without_a_web_session_revokes_oidc_sessions_and_runs_the_listener(): void
