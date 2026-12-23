@@ -102,13 +102,14 @@ php artisan vendor:publish --tag=identity-config
 ### User providers
 
 The issuer uses the user provider of the browser guard configured in `passport.guard`.
-Configure the `api` guard to use that same provider for UserInfo. If the application has
-multiple user providers, set each OIDC client's Passport `provider` to the issuer's provider.
+Configure the `api` guard to use that same provider for UserInfo. If a Passport guard uses a
+different user provider, set each OIDC client's Passport `provider` to the issuer's provider.
 In that setup, UserInfo requires a bearer token, and RP logout hints must reference an active OIDC session.
+Providers that only back session guards, such as a separate admin panel, do not count.
 
 On upgrade, publish and run the migration that adds `oidc_provider` to access tokens,
-refresh tokens, and OIDC sessions. Existing records without a provider still work in
-single-provider applications. In applications with multiple providers, users with older
+refresh tokens, and OIDC sessions. Existing records without a provider still work while
+every Passport guard uses the issuer's provider. Otherwise, users with older
 grants need to sign in again to get a new grant and OIDC session. Custom session ID
 resolvers must scope session lookup and revocation to the issuer's provider.
 

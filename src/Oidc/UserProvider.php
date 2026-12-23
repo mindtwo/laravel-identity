@@ -56,7 +56,11 @@ class UserProvider
 
     private function allowsLegacyIdentity(): bool
     {
-        return count((array) config('auth.providers', [])) === 1;
+        // Passport guards accept tokens from clients without a provider, so legacy
+        // records are only unambiguous when every Passport guard uses the issuer's provider.
+        return collect((array) config('auth.guards', []))
+            ->where('driver', 'passport')
+            ->every(fn (array $guard): bool => ($guard['provider'] ?? null) === $this->name());
     }
 
     /**

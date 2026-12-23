@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Once;
@@ -83,6 +84,14 @@ final class IssuerUserProviderTest extends TestCase
 
         $this->assertFalse(OidcSession::query()->exists());
         $this->assertFalse(Passport::authCode()->newQuery()->exists());
+    }
+
+    public function test_a_provider_without_a_passport_guard_keeps_legacy_clients_working(): void
+    {
+        config(['auth.guards' => Arr::except(config('auth.guards'), 'other-api')]);
+        $user = $this->createOverlappingUsers();
+
+        $this->authorize($this->client(['provider' => null]), $user)->assertRedirect();
     }
 
     public function test_userinfo_requires_a_bearer_token_when_the_app_has_multiple_providers(): void
@@ -207,6 +216,7 @@ final class IssuerUserProviderTest extends TestCase
             'other' => ['driver' => 'eloquent', 'model' => OtherTestUser::class],
             'users' => ['driver' => 'eloquent', 'model' => TestUser::class],
         ]);
+        $app['config']->set('auth.guards.other-api', ['driver' => 'passport', 'provider' => 'other']);
     }
 
     protected function defineDatabaseMigrations(): void
