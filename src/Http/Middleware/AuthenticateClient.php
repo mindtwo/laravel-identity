@@ -6,7 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Passport\Client;
-use Laravel\Passport\Passport;
+use Mindtwo\LaravelIdentity\Identity;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -60,15 +60,9 @@ class AuthenticateClient
             return null;
         }
 
-        $model = Passport::client();
+        $client = Identity::findClient($clientId);
 
-        if (! $this->isValidClientId($model, $clientId)) {
-            return null;
-        }
-
-        $client = $model->newQuery()->find($clientId);
-
-        if ($client === null || $client->revoked) {
+        if (! $client instanceof Client || $client->revoked) {
             return null;
         }
 
@@ -77,19 +71,5 @@ class AuthenticateClient
         }
 
         return $client;
-    }
-
-    private function isValidClientId(Client $model, string $clientId): bool
-    {
-        if (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
-            // Use Passport's model validation while keeping the lookup limited to persisted clients.
-            return (fn (): bool => $this->isValidUniqueId($clientId))->call($model);
-        }
-
-        if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
-            return filter_var($clientId, FILTER_VALIDATE_INT) !== false;
-        }
-
-        return true;
     }
 }

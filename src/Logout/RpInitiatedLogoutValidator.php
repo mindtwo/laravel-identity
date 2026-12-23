@@ -108,9 +108,9 @@ class RpInitiatedLogoutValidator
         ?string $postLogoutRedirectUri,
         ?string $state,
     ): LogoutRequest {
-        $client = Passport::clientModel()::query()->find($clientId);
+        $client = Identity::findClient($clientId);
 
-        if ($client === null) {
+        if (! $client instanceof Client) {
             throw new InvalidRpLogoutRequest("Unknown client: {$clientId}");
         }
 

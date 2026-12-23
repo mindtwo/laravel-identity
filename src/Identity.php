@@ -4,6 +4,7 @@ namespace Mindtwo\LaravelIdentity;
 
 use Closure;
 use Laravel\Passport\Client;
+use Laravel\Passport\Passport;
 use Mindtwo\LaravelIdentity\Jwt\Algorithm;
 
 class Identity
@@ -113,6 +114,22 @@ class Identity
         }
 
         return method_exists($client, 'isFirstParty') && $client->isFirstParty();
+    }
+
+    public static function findClient(string $clientId): ?Client
+    {
+        $model = Passport::client();
+
+        if (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
+            // Malformed IDs must not reach the query: Postgres rejects them for UUID keys with a 500.
+            // The model's own check covers UUIDs, ULIDs and custom key formats.
+            $valid = (fn (): bool => $this->isValidUniqueId($clientId))->call($model);
+        } else {
+            $valid = ! in_array($model->getKeyType(), ['int', 'integer'], true)
+                || filter_var($clientId, FILTER_VALIDATE_INT) !== false;
+        }
+
+        return $valid ? $model->newQuery()->find($clientId) : null;
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
@@ -71,6 +72,25 @@ final class EndSessionEndpointTest extends TestCase
         $this->assertGuest();
         $this->assertNotNull($session->refresh()->revoked_at);
         Event::assertDispatchedOnce(UserLoggedOut::class);
+    }
+
+    #[TestWith([true, 'invalid-id'])]
+    #[TestWith([false, '9223372036854775808'])]
+    public function test_malformed_client_id_is_rejected_before_the_database_lookup(bool $uuid, string $id): void
+    {
+        $connection = DB::connection();
+        $connection->enableQueryLog();
+        $usesUuids = Passport::$clientUuids;
+        Passport::$clientUuids = $uuid;
+
+        try {
+            $this->get(route('identity.end_session', ['client_id' => $id]))->assertBadRequest();
+        } finally {
+            Passport::$clientUuids = $usesUuids;
+        }
+
+        $queries = array_column($connection->getQueryLog(), 'query');
+        $this->assertStringNotContainsString(Passport::client()->getTable(), implode("\n", $queries));
     }
 
     public function test_logout_without_session_honors_registered_post_logout_redirect_uri(): void
