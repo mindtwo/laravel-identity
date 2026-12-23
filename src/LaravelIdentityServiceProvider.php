@@ -6,12 +6,15 @@ use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\SessionGuard;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
 use Laravel\Passport\Bridge\AuthCodeRepository as PassportAuthCodeRepository;
@@ -118,6 +121,10 @@ class LaravelIdentityServiceProvider extends PackageServiceProvider
 
     public function packageBooted(): void
     {
+        RateLimiter::for('identity.introspect', static fn (Request $request): Limit => Limit::perMinute(
+            max(1, (int) config('identity.introspection_rate_limit', 600)),
+        )->by($request->ip() ?? 'unknown'));
+
         Event::listen(Login::class, function (Login $event): void {
             if ($event->guard !== config('passport.guard')) {
                 return;

@@ -58,6 +58,8 @@ return [
     */
     'allow_cross_client_introspection' => false,
 
+    'introspection_rate_limit' => (int) env('IDENTITY_INTROSPECTION_RATE_LIMIT', 600),
+
     /*
     |--------------------------------------------------------------------------
     | Register OpenID Scope

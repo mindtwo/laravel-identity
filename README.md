@@ -330,8 +330,20 @@ default page built from the same component.
 | `discovery_cache_ttl` | `3600` | Discovery document cache TTL; `0` disables |
 | `pairwise_salt` | `null` | Secret for pairwise `sub` (`IDENTITY_PAIRWISE_SALT`); required for `pairwise` clients |
 | `allow_cross_client_introspection` | `false` | Allow a client to introspect tokens it did not own |
+| `introspection_rate_limit` | `600` | Introspection requests per minute per source IP (`IDENTITY_INTROSPECTION_RATE_LIMIT`) |
 | `register_openid_scope` | `true` | Auto-register OIDC scopes via `Passport::tokensCan()` |
 | `keys` | `[]` | Dedicated signing keys (see [Signing keys](#signing-keys-and-rotation)) |
+
+### Introspection rate limit
+
+`POST /oauth/introspect` applies a per-IP limit before checking client credentials. Every request counts.
+When the limit is reached, the endpoint responds with `429 Too Many Requests` and a `Retry-After` header.
+
+Set `IDENTITY_INTROSPECTION_RATE_LIMIT` to a positive integer based on the peak traffic you expect from
+resource servers sharing one source IP. Behind a load balancer, configure
+[Laravel's trusted proxies](https://laravel.com/docs/13.x/requests#configuring-trusted-proxies) so the app
+can identify caller IPs. For multiple issuer instances, use a shared Laravel rate-limiter cache store so
+they enforce the same counters.
 
 ### Discovery URLs behind a proxy
 

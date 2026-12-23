@@ -2,6 +2,7 @@
 
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
+use Illuminate\Support\Facades\Hash;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\Exception\OAuthServerException;
@@ -36,6 +37,7 @@ final class IntrospectionEndpointTest extends TestCase
             'token_type' => 'Bearer',
         ]);
         $response->assertHeader('Cache-Control', 'no-store, private');
+        $response->assertHeader('X-RateLimit-Limit', '600');
     }
 
     #[TestWith(['not-a-real-token'])]
@@ -74,6 +76,43 @@ final class IntrospectionEndpointTest extends TestCase
         [, $accessToken] = $this->issueAccessToken();
 
         $this->postJson('/oauth/introspect', ['token' => $accessToken])->assertStatus(401);
+    }
+
+    public function test_introspection_limits_each_ip_before_verifying_client_credentials(): void
+    {
+        config(['identity.introspection_rate_limit' => 2]);
+        [$client, $accessToken] = $this->issueAccessToken();
+        $clientId = (string) $client->getKey();
+        $parameters = ['token' => $accessToken];
+
+        $hasher = Hash::partialMock();
+        $hasher->shouldReceive('check')
+            ->once()
+            ->with('wrong-secret', $client->secret)
+            ->andReturnFalse();
+        $hasher->shouldReceive('check')
+            ->twice()
+            ->with($client->plainSecret, $client->secret)
+            ->andReturnTrue();
+
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.10']);
+        $this->withBasicAuth($clientId, 'wrong-secret')
+            ->postJson('/oauth/introspect', $parameters)
+            ->assertUnauthorized();
+
+        $this->withBasicAuth($clientId, $client->plainSecret)
+            ->postJson('/oauth/introspect', $parameters)
+            ->assertOk()
+            ->assertJsonPath('active', true);
+
+        $this->postJson('/oauth/introspect', $parameters)
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After');
+
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.20'])
+            ->postJson('/oauth/introspect', $parameters)
+            ->assertOk()
+            ->assertJsonPath('active', true);
     }
 
     #[TestWith(['invalid-base64', false])]
