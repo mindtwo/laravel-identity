@@ -90,6 +90,12 @@ php artisan vendor:publish --tag=identity-config
 - If you bind a custom `SessionIdResolver`, update `recover()` to take the `sid` instead of the user and client.
   Implement `findActiveSessionUserId(string $sid, Client $client): int|string|null` for logout without a web session.
   Return the owner ID for an active session of that client, or `null` if it is missing, revoked, or belongs to another client.
+- **`getAuthTime()` on the user model is no longer used; remove it.** The authentication time now comes from the session
+  guard's `Login` event. Custom sign-in flows, such as SSO into the identity provider or magic links, must sign the user in
+  through `Auth::guard(config('passport.guard'))->login($user)`. Otherwise clients with `max_age` keep sending the user
+  back to the login page.
+- Users who were signed in before the upgrade have no recorded authentication time. Clients with `max_age` or
+  `default_max_age` ask them to sign in once more, and `prompt=none` requests receive `login_required` until they do.
 - **Use a cache that all your servers share.** The nonce, `auth_time` and `sid` are kept in the default cache store until the
   authorization code is exchanged. If they are missing, `openid` code exchanges now fail with a logged `server_error`
   instead of returning an incomplete ID token. Clearing the cache during a deploy therefore interrupts sign-ins in progress.
