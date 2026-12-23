@@ -75,6 +75,26 @@ final class IssuerUserProviderTest extends TestCase
             ->assertJsonPath('username', $user->email);
     }
 
+    public function test_a_downscoped_refresh_keeps_the_provider_of_its_grant(): void
+    {
+        $user = $this->createOverlappingUsers();
+        $client = $this->client();
+        $grant = $this->signIn($client, $user);
+        config(['auth.guards.web.provider' => 'other']);
+
+        $refreshed = $this->postJson('/oauth/token', [
+            'grant_type' => 'refresh_token',
+            'client_id' => (string) $client->getKey(),
+            'client_secret' => $client->plainSecret,
+            'refresh_token' => $grant->json('refresh_token'),
+            'scope' => 'email',
+        ])->assertOk();
+        $token = new Parser(new JoseEncoder)->parse($refreshed->json('access_token'));
+        $this->assertInstanceOf(Plain::class, $token);
+
+        $this->assertSame('users', Passport::token()->newQuery()->find($token->claims()->get('jti'))?->oidc_provider);
+    }
+
     public function test_a_provider_model_without_oauthenticatable_fails_loudly(): void
     {
         config(['auth.providers.users.model' => User::class]);

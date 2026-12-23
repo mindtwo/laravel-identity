@@ -40,12 +40,15 @@ class AccessTokenRepository extends PassportAccessTokenRepository
 
         parent::persistNewAccessToken($accessTokenEntity);
 
-        // Downscoped refreshes of an OIDC grant drop `openid`, but still belong to the issuer's grant.
-        if ($accessTokenEntity->getUserIdentifier() !== null
-            && ($openid || $this->nonceStore->currentGrantProvider() !== null)) {
+        // Downscoped refreshes of an OIDC grant drop `openid`, but keep the provider their grant was issued for.
+        $provider = $openid
+            ? $this->userProvider->name()
+            : $this->nonceStore->currentGrantProvider();
+
+        if ($accessTokenEntity->getUserIdentifier() !== null && $provider !== null) {
             Passport::token()->newQuery()
                 ->whereKey($accessTokenEntity->getIdentifier())
-                ->update(['oidc_provider' => $this->userProvider->name()]);
+                ->update(['oidc_provider' => $provider]);
         }
     }
 }
