@@ -2,24 +2,24 @@
 
 namespace Mindtwo\LaravelIdentity\Introspection;
 
+use InvalidArgumentException;
 use Laravel\Passport\Client;
 use Laravel\Passport\Contracts\OAuthenticatable;
 use Laravel\Passport\Passport;
 use Laravel\Passport\Token;
-use Lcobucci\JWT\Encoding\JoseEncoder;
-use Lcobucci\JWT\Token\Parser;
-use Lcobucci\JWT\Token\Plain;
-use Lcobucci\JWT\Token\RegisteredClaims;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\ResourceServer;
 use Mindtwo\LaravelIdentity\Contracts\SubjectIdentifierResolver;
 use Mindtwo\LaravelIdentity\Identity;
 use Mindtwo\LaravelIdentity\Oidc\UserProvider;
-use Throwable;
+use Nyholm\Psr7\ServerRequest;
 
 readonly class TokenIntrospector
 {
     public function __construct(
         private UserProvider $userProvider,
         private SubjectIdentifierResolver $subjectResolver,
+        private ResourceServer $resourceServer,
     ) {}
 
     /**
@@ -50,7 +50,7 @@ readonly class TokenIntrospector
 
     private function findToken(string $token): ?Token
     {
-        $id = $this->accessTokenId($token);
+        $id = $this->verifiedAccessTokenId($token);
 
         if ($id === null) {
             return null;
@@ -70,24 +70,23 @@ readonly class TokenIntrospector
         return $record;
     }
 
-    /**
-     * Extract the access token identifier (`jti`) from a JWT-encoded Passport access token.
-     */
-    private function accessTokenId(string $token): ?string
+    private function verifiedAccessTokenId(string $token): ?string
     {
         try {
-            $parsed = new Parser(new JoseEncoder)->parse($token);
-        } catch (Throwable) {
+            $request = new ServerRequest('POST', '', ['Authorization' => 'Bearer '.$token]);
+        } catch (InvalidArgumentException) {
             return null;
         }
 
-        if (! $parsed instanceof Plain) {
+        try {
+            $verified = $this->resourceServer->validateAuthenticatedRequest($request);
+        } catch (OAuthServerException) {
             return null;
         }
 
-        $jti = $parsed->claims()->get(RegisteredClaims::ID);
+        $id = $verified->getAttribute('oauth_access_token_id');
 
-        return is_string($jti) ? $jti : null;
+        return is_string($id) ? $id : null;
     }
 
     private function clientMayIntrospect(Token $token, Client $requestingClient): bool

@@ -4,11 +4,15 @@ namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
+use League\OAuth2\Server\Exception\OAuthServerException;
+use League\OAuth2\Server\ResourceServer;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
+use Psr\Http\Message\ServerRequestInterface;
 
-class IntrospectionEndpointTest extends TestCase
+final class IntrospectionEndpointTest extends TestCase
 {
     public function test_active_token_returns_rfc7662_payload(): void
     {
@@ -26,15 +30,35 @@ class IntrospectionEndpointTest extends TestCase
         $response->assertHeader('Cache-Control', 'no-store, private');
     }
 
-    public function test_unknown_token_is_inactive(): void
+    #[TestWith(['not-a-real-token'])]
+    #[TestWith(["invalid\nvalue"])]
+    public function test_invalid_token_is_inactive(string $token): void
     {
         [$client] = $this->issueAccessToken();
 
         $response = $this->withBasicAuth((string) $client->getKey(), $client->plainSecret)
-            ->postJson('/oauth/introspect', ['token' => 'not-a-real-token']);
+            ->postJson('/oauth/introspect', ['token' => $token]);
 
         $response->assertOk();
         $response->assertExactJson(['active' => false]);
+    }
+
+    public function test_a_token_with_an_active_record_is_inactive_if_passport_rejects_it(): void
+    {
+        [$client, $accessToken] = $this->issueAccessToken();
+        $expected = 'Bearer '.$accessToken;
+        $verifier = $this->mock(ResourceServer::class);
+        $verifier->shouldReceive('validateAuthenticatedRequest')
+            ->once()
+            ->withArgs(
+                fn (ServerRequestInterface $request): bool => $request->getHeaderLine('Authorization') === $expected,
+            )
+            ->andThrow(OAuthServerException::accessDenied());
+
+        $this->withBasicAuth((string) $client->getKey(), $client->plainSecret)
+            ->postJson('/oauth/introspect', ['token' => $accessToken])
+            ->assertOk()
+            ->assertExactJson(['active' => false]);
     }
 
     public function test_requires_client_authentication(): void
