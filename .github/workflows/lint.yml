@@ -19,8 +19,11 @@ jobs:
           php-version: '8.4'
           coverage: none
 
-      - name: Install dependencies
-        run: composer install --prefer-dist --no-progress
+      - name: Install locked dependencies
+        run: |
+          test -f composer.lock
+          composer validate --strict --no-check-publish
+          composer install --prefer-dist --no-progress --no-interaction
 
       - name: Run ECS
         run: vendor/bin/ecs check --fix
