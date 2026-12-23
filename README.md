@@ -108,17 +108,22 @@ php artisan vendor:publish --tag=identity-config
   hint-based logout.
 - If you bind a custom `AccessTokenRepository`, extend `Mindtwo\LaravelIdentity\Bridge\AccessTokenRepository`. With Passport's
   own class, a missing context is only detected after the tokens have been saved, and the opt-in logout revocation
-  misses its access tokens.
+  misses its access tokens. If you extend the package's `AccessTokenRepository` or `SidManager` and override the
+  constructor, pass the new `Mindtwo\LaravelIdentity\Oidc\UserProvider` argument to the parent constructor.
+- **Browser logout now asks for confirmation.** Signed-in visits to `GET /oauth/logout`, including links without RP
+  parameters and first-party requests with only `client_id`, show `identity::logout-confirm`. Only a first-party
+  `id_token_hint` for the user's active session in this browser skips it (see [RP-Initiated Logout](#rp-initiated-logout)).
 
 ### User providers
 
 The issuer uses the user provider of the browser guard configured in `passport.guard`.
-Configure the `api` guard to use that same provider for UserInfo. If the `api` guard or another Passport guard uses a
-different user provider, set each OIDC client's Passport `provider` to the issuer's provider; clients without a
-provider are rejected in that setup.
-In that setup, UserInfo requires a bearer token, RP logout hints must reference an active OIDC session, and
-introspection omits `sub` and `username` for tokens that were not issued through an OIDC grant.
-Providers that only back other session guards, such as a separate admin panel, do not count.
+Configure the `api` guard to use that same provider; otherwise UserInfo is unavailable and clients without a provider
+are rejected.
+
+If another Passport guard uses a different user provider, set each OIDC client's Passport `provider` to the issuer's
+provider; clients without a provider are rejected in that setup. UserInfo then requires a bearer token, RP logout
+hints must reference an active OIDC session, and introspection omits `sub` and `username` for tokens that were not
+issued through an OIDC grant. Providers that only back session guards, such as a separate admin panel, do not count.
 
 On upgrade, publish and run the migration that adds `oidc_provider` to access tokens,
 refresh tokens, and OIDC sessions. Existing records without a provider still work while
