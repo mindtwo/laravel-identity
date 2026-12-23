@@ -49,7 +49,7 @@ class UserProvider
         return $this->model()::query()->find($identifier);
     }
 
-    private function allowsLegacyIdentity(): bool
+    public function allowsLegacyIdentity(): bool
     {
         // Records without a provider resolve through Passport's `api` guard fallback and are accepted by every
         // Passport guard, so they are only unambiguous when all of these use the issuer's provider.

@@ -252,8 +252,8 @@ If you send both `id_token_hint` and `client_id`, the ID token's audience must i
 
 A signed-in browser visiting `GET /oauth/logout` sees a confirmation screen, unless a
 [first-party client](#first-party-clients) sends an `id_token_hint` for the user's active session in this browser.
-Visiting the page leaves the session active. The confirmation form submits a CSRF-protected POST to
-`identity.end_session.confirm`.
+With a custom `SessionIdResolver`, RP logouts always show the confirmation screen. Visiting the page leaves the
+session active. The confirmation form submits a CSRF-protected POST to `identity.end_session.confirm`.
 
 The package provides a default confirmation page for both local and RP-initiated logout. Local logout always renders
 `identity::logout-confirm`; publish it with `php artisan vendor:publish --tag=identity-views` to restyle it. To customize

@@ -133,7 +133,7 @@ class EndSessionController
             return;
         }
 
-        if (! $this->userProvider->acceptsProvider(null)) {
+        if (! $this->userProvider->allowsLegacyIdentity()) {
             $userId = $logout->sid !== null
                 ? $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client)
                 : null;
