@@ -81,7 +81,7 @@ class IdTokenResponseType extends BearerTokenResponse
             // Authorization code grant: nonce, sid and auth_time were bound to the code.
             $nonce = $nonceData['nonce'] ?? null;
             $sid = $nonceData['sid'] ?? null;
-            $authTimestamp = $nonceData['auth_time'];
+            $authTimestamp = $nonceData['authenticated_at'];
 
             if (isset($this->refreshToken)) {
                 Passport::refreshToken()->newQuery()

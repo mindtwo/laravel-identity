@@ -84,7 +84,7 @@ final class RefreshTokenIdTokenTest extends TestCase
 
         // Pin the original authentication moment to a fixed point in the past.
         $originalAuthTime = new DateTimeImmutable('2020-01-02T03:04:05+00:00');
-        $user->setAuthTime($originalAuthTime);
+        $user->recordAuthenticationTime($originalAuthTime);
 
         $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
             'client_id' => $client->getKey(),
@@ -176,7 +176,9 @@ final class RefreshTokenIdTokenTest extends TestCase
 
     public function test_refreshing_keeps_each_authorizations_auth_time_in_the_same_web_session(): void
     {
-        $this->withCookie(config('session.cookie'), str_repeat('a', 40));
+        $sessionId = str_repeat('a', 40);
+        $this->withCookie(config('session.cookie'), $sessionId);
+        session()->setId($sessionId);
         $this->travelTo('2026-01-01 10:00:00');
         [$client, $first, $user] = $this->signIn();
         $firstClaims = $this->idTokenClaims($first);
@@ -192,6 +194,20 @@ final class RefreshTokenIdTokenTest extends TestCase
 
         $this->assertSame($firstClaims->get('auth_time'), $this->idTokenClaims($firstRefresh)->get('auth_time'));
         $this->assertSame($secondClaims->get('auth_time'), $this->idTokenClaims($secondRefresh)->get('auth_time'));
+    }
+
+    public function test_clearing_legacy_refresh_time_preserves_the_grant_and_session_id(): void
+    {
+        [$client, $initial] = $this->signIn();
+        $claims = $this->idTokenClaims($initial);
+        $this->assertNotNull($claims->get('auth_time'));
+        Passport::refreshToken()->newQuery()->whereNotNull('oidc_auth_time')->update(['oidc_auth_time' => null]);
+        OidcSession::query()->whereNotNull('auth_time')->update(['auth_time' => null]);
+
+        $refreshed = $this->idTokenClaims($this->refresh($client, $initial->json('refresh_token')));
+
+        $this->assertFalse($refreshed->has('auth_time'));
+        $this->assertSame($claims->get('sid'), $refreshed->get('sid'));
     }
 
     public function test_refreshing_keeps_session_claims_without_the_original_access_token(): void
@@ -264,7 +280,7 @@ final class RefreshTokenIdTokenTest extends TestCase
     {
         // Tests share one application, but the resolver keeps the request it was built with.
         $this->app->forgetInstance(SessionIdResolver::class);
-        $user->setAuthTime(now()->toDateTimeImmutable());
+        $user->recordAuthenticationTime(now());
 
         $authResponse = $this->actingAs($user)->get(route('passport.authorizations.authorize', [
             'client_id' => $client->getKey(),

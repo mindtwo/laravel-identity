@@ -21,7 +21,7 @@ final class DefaultMaxAgeTest extends TestCase
         ]);
 
         $user = TestUser::query()->create(['name' => 'T', 'email' => 't@e.com', 'password' => bcrypt('x')]);
-        $user->setAuthTime(new DateTimeImmutable('-1 hour'));
+        $user->recordAuthenticationTime(new DateTimeImmutable('-1 hour'));
 
         $this->authorize($client, $user)->assertRedirect('/login');
     }
@@ -35,7 +35,7 @@ final class DefaultMaxAgeTest extends TestCase
         ]);
 
         $user = TestUser::query()->create(['name' => 'T', 'email' => 't@e.com', 'password' => bcrypt('x')]);
-        $user->setAuthTime(new DateTimeImmutable('-1 hour'));
+        $user->recordAuthenticationTime(new DateTimeImmutable('-1 hour'));
 
         Route::middleware('web')->get('/login', fn (): string => 'login')->name('login');
 
@@ -66,7 +66,7 @@ final class DefaultMaxAgeTest extends TestCase
         ]);
 
         $user = TestUser::query()->create(['name' => 'T', 'email' => 't@e.com', 'password' => bcrypt('x')]);
-        $user->setAuthTime(new DateTimeImmutable);
+        $user->recordAuthenticationTime(new DateTimeImmutable);
 
         $response = $this->authorize($client, $user);
 

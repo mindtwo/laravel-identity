@@ -185,18 +185,46 @@ $this->app->tag(UserClaimProvider::class, 'identity.claims');
 Claims are filtered against the granted scopes (`profile`, `email`, `address`, `phone`, …) before they reach 
 the ID token and UserInfo response, so a provider can safely return everything it knows.
 
-### 3. Provide `auth_time` (optional, recommended)
+### 3. Authentication time and `max_age`
 
-To support `max_age` re-authentication and an accurate `auth_time` claim, expose the moment the user authenticated:
+The package records when the configured `passport.guard` completes a login through Laravel's session guard.
+Each browser session has its own authentication time. Apps with custom sign-in flows should call the session guard's
+`login()` after they verify the user's credentials.
 
-```php
-public function getAuthTime(): \DateTimeInterface
-{
-    return $this->last_login_at ?? now();
-}
-```
+An expired browser session or a session restored from a remember-me cookie has an unknown authentication time.
+If the request includes `max_age` or the client sets `default_max_age`, an unknown or stale time requires a fresh
+login. A silent request (`prompt=none`) receives `login_required`. When no freshness check applies, an ID token
+can omit an unknown `auth_time`.
 
-When the method is absent, `auth_time` defaults to the current request time.
+#### Clear legacy authentication times when upgrading
+
+This release reuses the existing `oidc_auth_time` column. Previous versions sometimes stored the time of the
+authorization request there. Clear legacy times once during deployment so they are omitted from later ID tokens.
+
+1. Pause requests to the authorization and token endpoints on all instances and drain in-flight requests.
+2. Deploy the new code while traffic is paused. Run the following in the application's console, such as
+   `php artisan tinker`. The update uses Passport's configured refresh token table and connection.
+
+   ```php
+   \Laravel\Passport\Passport::refreshToken()->newQuery()
+       ->whereNotNull('oidc_auth_time')
+       ->update(['oidc_auth_time' => null]);
+
+   \Mindtwo\LaravelIdentity\Session\OidcSession::query()
+       ->whereNotNull('auth_time')
+       ->update(['auth_time' => null]);
+   ```
+
+3. Resume traffic after all instances are running the new code.
+
+This clears the stored timestamps for existing grants and sessions, including any genuine times recorded by
+older versions. Existing refresh tokens and logout session IDs remain usable under their usual validation rules.
+New grants can include a verified timestamp after the user next actively signs in. Authorization codes and pending
+consent from before the upgrade must be requested again.
+
+Custom `SessionIdResolver` implementations must accept a nullable authentication time in
+`forCurrentRequest()` and may return a null `auth_time` from `recover()`. Treat
+`AuthorizationRequestValidated::$context->authTime` as nullable in listeners.
 
 ## Endpoints
 

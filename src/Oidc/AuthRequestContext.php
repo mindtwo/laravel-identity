@@ -7,6 +7,8 @@ use Illuminate\Http\Request;
 
 readonly class AuthRequestContext
 {
+    public const string SESSION_AUTHENTICATION = 'identity.authentication';
+
     public function __construct(
         public ?string $nonce,
         public ?int $maxAge,
@@ -15,10 +17,10 @@ readonly class AuthRequestContext
         public ?string $acrValues,
         public ?string $loginHint,
         public ?string $idTokenHint,
-        public DateTimeImmutable $authTime,
+        public ?DateTimeImmutable $authTime,
     ) {}
 
-    public static function fromRequest(Request $request, DateTimeImmutable $authTime): self
+    public static function fromRequest(Request $request, ?DateTimeImmutable $authTime): self
     {
         return new self(
             nonce: $request->input('nonce'),

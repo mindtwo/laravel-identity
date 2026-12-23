@@ -16,7 +16,7 @@ class SidManager implements SessionIdResolver
         private readonly UserProvider $userProvider,
     ) {}
 
-    public function forCurrentRequest(OAuthenticatable $user, Client $client, DateTimeImmutable $authTime): string
+    public function forCurrentRequest(OAuthenticatable $user, Client $client, ?DateTimeImmutable $authTime): string
     {
         $sessionId = $this->request->hasSession() ? $this->request->session()->getId() : '';
         $userId = $user->getAuthIdentifier();
@@ -40,6 +40,7 @@ class SidManager implements SessionIdResolver
         );
 
         if ($session->wasRecentlyCreated === false) {
+            $session->auth_time = $authTime;
             $session->last_seen_at = now();
             $session->oidc_provider = $this->userProvider->name();
             $session->saveQuietly();
@@ -67,7 +68,7 @@ class SidManager implements SessionIdResolver
 
         return [
             'sid' => $session->id,
-            'auth_time' => ($session->auth_time ?? $session->created_at)->getTimestamp(),
+            'auth_time' => $session->auth_time?->getTimestamp(),
         ];
     }
 
