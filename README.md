@@ -196,31 +196,12 @@ If the request includes `max_age` or the client sets `default_max_age`, an unkno
 login. A silent request (`prompt=none`) receives `login_required`. When no freshness check applies, an ID token
 can omit an unknown `auth_time`.
 
-#### Clear legacy authentication times when upgrading
+#### Legacy authentication times
 
-This release reuses the existing `oidc_auth_time` column. Previous versions sometimes stored the time of the
-authorization request there. Clear legacy times once during deployment so they are omitted from later ID tokens.
-
-1. Pause requests to the authorization and token endpoints on all instances and drain in-flight requests.
-2. Deploy the new code while traffic is paused. Run the following in the application's console, such as
-   `php artisan tinker`. The update uses Passport's configured refresh token table and connection.
-
-   ```php
-   \Laravel\Passport\Passport::refreshToken()->newQuery()
-       ->whereNotNull('oidc_auth_time')
-       ->update(['oidc_auth_time' => null]);
-
-   \Mindtwo\LaravelIdentity\Session\OidcSession::query()
-       ->whereNotNull('auth_time')
-       ->update(['auth_time' => null]);
-   ```
-
-3. Resume traffic after all instances are running the new code.
-
-This clears the stored timestamps for existing grants and sessions, including any genuine times recorded by
-older versions. Existing refresh tokens and logout session IDs remain usable under their usual validation rules.
-New grants can include a verified timestamp after the user next actively signs in. Authorization codes and pending
-consent from before the upgrade must be requested again.
+Previous versions sometimes stored the time of the authorization request in `oidc_auth_time`. The
+`clear_legacy_oidc_auth_times` migration clears these values, so refreshed ID tokens omit `auth_time` until the user
+next signs in. Publish and run it with the other migrations. Authorization codes and pending consent issued during the
+deployment must be requested again.
 
 Custom `SessionIdResolver` implementations must accept a nullable authentication time in
 `forCurrentRequest()` and may return a null `auth_time` from `recover()`. Treat

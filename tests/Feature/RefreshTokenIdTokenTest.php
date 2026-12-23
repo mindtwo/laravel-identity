@@ -313,8 +313,7 @@ final class RefreshTokenIdTokenTest extends TestCase
         [$client, $initial] = $this->signIn();
         $claims = $this->idTokenClaims($initial);
         $this->assertNotNull($claims->get('auth_time'));
-        Passport::refreshToken()->newQuery()->whereNotNull('oidc_auth_time')->update(['oidc_auth_time' => null]);
-        OidcSession::query()->whereNotNull('auth_time')->update(['auth_time' => null]);
+        (require __DIR__.'/../../database/migrations/clear_legacy_oidc_auth_times.php.stub')->up();
 
         $refreshed = $this->idTokenClaims($this->refresh($client, $initial->json('refresh_token')));
 
