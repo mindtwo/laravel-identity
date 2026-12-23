@@ -21,6 +21,7 @@ class DefaultDiscoveryBuilder implements DiscoveryDocumentBuilder
     {
         $issuer = Identity::issuer();
         $origin = $this->issuerOrigin($issuer);
+        // A detached generator ignores forced root URLs and the request's base path, so paths come only from the routes.
         $urls = clone URL::getFacadeRoot();
         $urls->setRequest(Request::create($origin));
         $urls->useOrigin($origin);

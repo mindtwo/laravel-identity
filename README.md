@@ -342,8 +342,8 @@ they enforce the same counters.
 
 Set `IDENTITY_ISSUER` to the canonical public issuer URL. The default discovery builder uses
 its scheme, host, and port for endpoint URLs and takes the paths from the named Laravel routes.
-If you serve endpoints on a separate origin or rewrite their public paths, bind a custom
-`DiscoveryDocumentBuilder`. Discovery is cached separately for each configured issuer.
+If you serve endpoints on a separate origin, rewrite their public paths, or serve the app from a subdirectory, bind a
+custom `DiscoveryDocumentBuilder`. Discovery is cached separately for each configured issuer.
 
 Configure your web server or [Laravel's trusted hosts middleware](https://laravel.com/docs/13.x/requests#configuring-trusted-hosts)
 to accept only the public hostnames you serve. If a reverse proxy terminates TLS, configure
