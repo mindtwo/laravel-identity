@@ -19,6 +19,7 @@ use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
 use Mindtwo\LaravelIdentity\Logout\LogoutRequest;
 use Mindtwo\LaravelIdentity\Logout\RpInitiatedLogoutValidator;
 use Mindtwo\LaravelIdentity\Oidc\UserProvider;
+use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -52,11 +53,14 @@ class EndSessionController
         if ($logout instanceof LogoutRequest) {
             $this->assertSubjectMatchesUser($user, $logout);
 
-            // A first-party hint naming this user's active session is the RP's own
+            // A first-party hint naming this user's active session in this browser is the RP's own
             // logout, so it needs no confirmation (RP-Initiated Logout §2).
             $hinted = $this->userFromHint($logout);
+            $ownSession = $hinted instanceof OAuthenticatable
+                && (string) $hinted->getAuthIdentifier() === (string) $user->getAuthIdentifier()
+                && $this->belongsToThisBrowser((string) $logout->sid, $request);
 
-            if ($hinted instanceof OAuthenticatable && (string) $hinted->getAuthIdentifier() === (string) $user->getAuthIdentifier()) {
+            if ($ownSession) {
                 return $this->endSession(
                     $request,
                     $user,
@@ -254,6 +258,18 @@ class EndSessionController
         $userId = $this->sidResolver->findActiveSessionUserId($logout->sid, $logout->client);
 
         return $userId !== null ? $this->userProvider->findById($userId) : null;
+    }
+
+    /**
+     * A hint from another device must not end this browser's session unconfirmed. Custom session ID
+     * resolvers that do not use this table fall back to the confirmation screen.
+     */
+    private function belongsToThisBrowser(string $sid, EndSessionRequest $request): bool
+    {
+        return OidcSession::query()
+            ->whereKey($sid)
+            ->where('laravel_session_id', $request->session()->getId())
+            ->exists();
     }
 
     private function finalRedirectUrl(?string $uri, ?string $state): ?string

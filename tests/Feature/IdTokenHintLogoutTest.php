@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
 use Mindtwo\LaravelIdentity\Contracts\LogoutEventListener;
@@ -83,8 +84,9 @@ final class IdTokenHintLogoutTest extends TestCase
         $client = $this->createClient();
         $user = $this->createUser();
         $idToken = $this->issueIdToken($client, $user);
+        $browserSession = $this->bindHintedSessionToBrowser();
 
-        $this->get(route('identity.end_session', [
+        $this->withCookie(config('session.cookie'), $browserSession)->get(route('identity.end_session', [
             'id_token_hint' => $idToken,
             'post_logout_redirect_uri' => 'https://app.example.com/bye',
             'state' => 'xyz',
@@ -93,6 +95,24 @@ final class IdTokenHintLogoutTest extends TestCase
         $this->assertGuest();
         Event::assertDispatchedOnce(UserLoggedOut::class);
         $this->assertNotNull(OidcSession::query()->sole()->revoked_at);
+    }
+
+    public function test_a_first_party_hint_from_another_browser_still_requires_confirmation(): void
+    {
+        $client = $this->createClient();
+        $user = $this->createUser();
+        $idToken = $this->issueIdToken($client, $user);
+        $this->bindHintedSessionToBrowser();
+        Event::fake([UserLoggedOut::class]);
+
+        $this->withCookie(config('session.cookie'), Str::random(40))
+            ->get(route('identity.end_session', ['id_token_hint' => $idToken]))
+            ->assertOk()
+            ->assertSee('Confirm sign-out');
+
+        $this->assertAuthenticatedAs($user);
+        Event::assertNotDispatched(UserLoggedOut::class);
+        $this->assertNull(OidcSession::query()->sole()->revoked_at);
     }
 
     public function test_a_first_party_hint_for_an_ended_session_still_requires_confirmation(): void
@@ -277,6 +297,15 @@ final class IdTokenHintLogoutTest extends TestCase
             'redirect_uri' => 'https://app.example.com/cb',
             'code' => $params['code'],
         ])->json('id_token');
+    }
+
+    private function bindHintedSessionToBrowser(): string
+    {
+        // Test requests start a fresh session each time, so pin the hinted session to a known browser session.
+        $browserSession = Str::random(40);
+        OidcSession::query()->sole()->update(['laravel_session_id' => $browserSession]);
+
+        return $browserSession;
     }
 
     private function endWebSession(): void
