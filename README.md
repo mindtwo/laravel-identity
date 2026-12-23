@@ -269,7 +269,7 @@ registered post-logout URI if supplied, or to the application home page.
 
 When logout runs, the package revokes the user's OIDC sessions and invalidates the Laravel session attached to
 the request. Other Laravel browser sessions can remain signed in. To revoke Passport access and refresh tokens
-before the redirect, [register a synchronous logout listener](#events).
+before the redirect, [enable the optional revocation listener](#revoke-oidc-tokens-on-logout).
 
 Instead of a view name you can pass a closure. It receives the same data and may return a view name, a 
 response, or any `Responsable` — so the screen can be an Inertia page, just like `Passport::authorizationView()`:
@@ -425,6 +425,25 @@ For logout side effects that **must complete before the redirect** (e.g. revokin
 ```php
 $this->app->tag(RevokeTokensOnLogout::class, 'identity.logout_listeners');
 ```
+
+### Revoke OIDC tokens on logout
+
+To opt in, register the package's synchronous listener in your application's service provider:
+
+```php
+use Mindtwo\LaravelIdentity\Logout\RevokeOidcTokensOnLogout;
+
+// AppServiceProvider::register()
+$this->app->tag(RevokeOidcTokensOnLogout::class, 'identity.logout_listeners');
+```
+
+The listener revokes Passport access and refresh tokens it can associate with the user's OIDC grants for this
+issuer. It uses the provider recorded on access tokens and the session links recorded on refresh tokens. A
+linked refresh token can be revoked even after Passport has purged its original access-token row.
+The listener revokes tokens recorded at logout. Token exchanges already in flight can finish concurrently.
+
+Use your own synchronous listener if your app needs to revoke unrelated OAuth or personal access tokens, or
+if it can identify older grants or custom sessions whose ownership the package cannot determine.
 
 ## Extension points
 

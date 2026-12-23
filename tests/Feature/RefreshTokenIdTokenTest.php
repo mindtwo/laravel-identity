@@ -11,6 +11,7 @@ use Lcobucci\JWT\Token\DataSet;
 use Lcobucci\JWT\Token\Parser;
 use Lcobucci\JWT\Token\Plain;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
+use Mindtwo\LaravelIdentity\Logout\RevokeOidcTokensOnLogout;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
@@ -18,6 +19,73 @@ use Mindtwo\LaravelIdentity\Tests\TestCase;
 
 final class RefreshTokenIdTokenTest extends TestCase
 {
+    public function test_opt_in_logout_revokes_access_and_refresh_tokens_for_the_users_oidc_grants(): void
+    {
+        $this->app->tag(RevokeOidcTokensOnLogout::class, 'identity.logout_listeners');
+        [$client, $initial, $user] = $this->signIn('openid profile');
+        $downscoped = $this->refresh($client, $initial->json('refresh_token'), 'profile')->assertOk();
+        $oidc = $this->authorizeClient($client, $user)->assertOk();
+        $plainOauth = $this->authorizeClient($client, $user, 'profile')->assertOk();
+        $otherUser = TestUser::query()->create([
+            'name' => 'Other user',
+            'email' => 'other@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+        $unrelated = $this->authorizeClient($client, $otherUser)->assertOk();
+
+        $this->actingAs($user, 'web')->post(route('identity.end_session.confirm'))->assertRedirect('/');
+
+        $this->withToken($oidc->json('access_token'))->getJson('/oauth/userinfo')->assertUnauthorized();
+        $this->withoutHeader('Authorization');
+        $this->refresh($client, $oidc->json('refresh_token'))
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
+        $this->refresh($client, $downscoped->json('refresh_token'), 'profile')
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
+
+        $this->withBasicAuth((string) $client->getKey(), $client->plainSecret);
+        $this->postJson('/oauth/introspect', ['token' => $downscoped->json('access_token')])
+            ->assertOk()
+            ->assertExactJson(['active' => false]);
+        $this->postJson('/oauth/introspect', ['token' => $plainOauth->json('access_token')])
+            ->assertOk()
+            ->assertJsonPath('active', true);
+        $this->postJson('/oauth/introspect', ['token' => $unrelated->json('access_token')])
+            ->assertOk()
+            ->assertJsonPath('active', true);
+
+        $this->withoutHeader('Authorization');
+        $this->refresh($client, $plainOauth->json('refresh_token'), 'profile')->assertOk();
+        $this->refresh($client, $unrelated->json('refresh_token'))->assertOk();
+    }
+
+    public function test_opt_in_logout_revokes_a_refresh_token_after_the_access_token_is_purged(): void
+    {
+        $this->app->tag(RevokeOidcTokensOnLogout::class, 'identity.logout_listeners');
+        [$client, $initial] = $this->signIn();
+        Passport::token()->newQuery()->sole()->delete();
+        $this->assertTrue(Passport::refreshToken()->newQuery()->exists());
+
+        $this->post(route('identity.end_session.confirm'))->assertRedirect('/');
+
+        $this->refresh($client, $initial->json('refresh_token'))
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
+    }
+
+    public function test_logout_keeps_passport_tokens_valid_without_the_opt_in_listener(): void
+    {
+        [$client, $initial] = $this->signIn();
+
+        $this->post(route('identity.end_session.confirm'))->assertRedirect('/');
+        $this->assertNotNull(OidcSession::query()->sole()->revoked_at);
+
+        $this->withToken($initial->json('access_token'))->getJson('/oauth/userinfo')->assertOk();
+        $this->withoutHeader('Authorization');
+        $this->refresh($client, $initial->json('refresh_token'))->assertOk();
+    }
+
     public function test_refreshing_an_openid_token_reissues_an_id_token(): void
     {
         $client = Client::factory()->create([

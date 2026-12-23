@@ -17,6 +17,7 @@ use Lcobucci\JWT\Token\Plain;
 use Mindtwo\LaravelIdentity\Contracts\ClaimProvider;
 use Mindtwo\LaravelIdentity\Contracts\SessionIdResolver;
 use Mindtwo\LaravelIdentity\Logout\FrontChannelOrchestrator;
+use Mindtwo\LaravelIdentity\Logout\RevokeOidcTokensOnLogout;
 use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\OtherTestUser;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
@@ -158,6 +159,42 @@ final class IssuerUserProviderTest extends TestCase
         $this->assertNotNull($session->refresh()->revoked_at);
         $this->assertNull($otherSession->refresh()->revoked_at);
         $this->assertNull($legacySession->refresh()->revoked_at);
+    }
+
+    public function test_opt_in_logout_preserves_tokens_for_an_overlapping_id_from_another_provider(): void
+    {
+        $this->app->tag(RevokeOidcTokensOnLogout::class, 'identity.logout_listeners');
+        $user = $this->createOverlappingUsers();
+        $this->signIn($this->client(), $user);
+        $access = Passport::token()->newQuery()->sole();
+        $refresh = Passport::refreshToken()->newQuery()->sole();
+        $client = $this->client(['provider' => 'other']);
+
+        $otherSession = OidcSession::query()->sole()->replicate()->fill([
+            'oidc_provider' => 'other',
+            'client_id' => $client->getKey(),
+        ]);
+        $otherSession->save();
+        $otherAccess = $access->replicate()->forceFill([
+            'id' => str_repeat('a', 80),
+            'client_id' => $client->getKey(),
+            'oidc_provider' => 'other',
+        ]);
+        $otherAccess->save();
+        $otherRefresh = $refresh->replicate()->forceFill([
+            'id' => str_repeat('b', 80),
+            'access_token_id' => $otherAccess->getKey(),
+            'oidc_session_id' => $otherSession->id,
+            'oidc_provider' => 'other',
+        ]);
+        $otherRefresh->save();
+
+        $this->post('/oauth/logout')->assertRedirect('/');
+
+        $this->assertTrue($access->refresh()->revoked);
+        $this->assertTrue($refresh->refresh()->revoked);
+        $this->assertFalse($otherAccess->refresh()->revoked);
+        $this->assertFalse($otherRefresh->refresh()->revoked);
     }
 
     protected function getEnvironmentSetUp($app): void
