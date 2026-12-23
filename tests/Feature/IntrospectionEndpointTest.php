@@ -2,6 +2,7 @@
 
 namespace Mindtwo\LaravelIdentity\Tests\Feature;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Passport\Client;
 use Laravel\Passport\Passport;
@@ -138,6 +139,47 @@ final class IntrospectionEndpointTest extends TestCase
             ->assertUnauthorized()
             ->assertJsonPath('error', 'invalid_client')
             ->assertHeader('WWW-Authenticate', 'Basic realm="identity"');
+    }
+
+    #[TestWith([true, true, 'invalid-id'])]
+    #[TestWith([false, true, 'invalid-id'])]
+    #[TestWith([true, false, 'invalid-id'])]
+    #[TestWith([false, false, '9223372036854775808'])]
+    public function test_malformed_client_id_is_rejected_before_the_database_lookup(bool $basic, bool $uuid, string $id): void
+    {
+        $connection = DB::connection();
+        $connection->enableQueryLog();
+        $usesUuids = Passport::$clientUuids;
+        Passport::$clientUuids = $uuid;
+
+        try {
+            $response = $basic
+                ? $this->withBasicAuth($id, 'secret')->post('/oauth/introspect')
+                : $this->post('/oauth/introspect', ['client_id' => $id, 'client_secret' => 'secret']);
+        } finally {
+            Passport::$clientUuids = $usesUuids;
+        }
+
+        $response->assertUnauthorized()->assertJsonPath('error', 'invalid_client');
+        $queries = array_column($connection->getQueryLog(), 'query');
+        $this->assertStringNotContainsString(Passport::client()->getTable(), implode("\n", $queries));
+    }
+
+    public function test_a_legacy_client_id_can_still_authenticate(): void
+    {
+        $usesUuids = Passport::$clientUuids;
+        Passport::$clientUuids = false;
+
+        try {
+            $client = Client::factory()->create(['id' => 42]);
+
+            $this->withBasicAuth('42', $client->plainSecret)
+                ->post('/oauth/introspect', ['token' => 'inactive'])
+                ->assertOk()
+                ->assertExactJson(['active' => false]);
+        } finally {
+            Passport::$clientUuids = $usesUuids;
+        }
     }
 
     protected function getEnvironmentSetUp($app): void

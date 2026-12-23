@@ -60,7 +60,13 @@ class AuthenticateClient
             return null;
         }
 
-        $client = Passport::clientModel()::query()->find($clientId);
+        $model = Passport::client();
+
+        if (! $this->isValidClientId($model, $clientId)) {
+            return null;
+        }
+
+        $client = $model->newQuery()->find($clientId);
 
         if ($client === null || $client->revoked) {
             return null;
@@ -71,5 +77,19 @@ class AuthenticateClient
         }
 
         return $client;
+    }
+
+    private function isValidClientId(Client $model, string $clientId): bool
+    {
+        if (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
+            // Use Passport's model validation while keeping the lookup limited to persisted clients.
+            return (fn (): bool => $this->isValidUniqueId($clientId))->call($model);
+        }
+
+        if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
+            return filter_var($clientId, FILTER_VALIDATE_INT) !== false;
+        }
+
+        return true;
     }
 }
