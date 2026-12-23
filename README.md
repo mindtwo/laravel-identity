@@ -115,7 +115,8 @@ php artisan vendor:publish --tag=identity-config
 The issuer uses the user provider of the browser guard configured in `passport.guard`.
 Configure the `api` guard to use that same provider for UserInfo. If a Passport guard uses a
 different user provider, set each OIDC client's Passport `provider` to the issuer's provider.
-In that setup, UserInfo requires a bearer token, and RP logout hints must reference an active OIDC session.
+In that setup, UserInfo requires a bearer token, RP logout hints must reference an active OIDC session, and
+introspection omits `sub` and `username` for tokens that were not issued through an OIDC grant.
 Providers that only back session guards, such as a separate admin panel, do not count.
 
 On upgrade, publish and run the migration that adds `oidc_provider` to access tokens,
@@ -247,8 +248,9 @@ A signed-in browser visiting `GET /oauth/logout` sees a confirmation screen, unl
 [first-party client](#first-party-clients) sends an `id_token_hint` for the user's active session. Visiting the page
 leaves the session active. The confirmation form submits a CSRF-protected POST to `identity.end_session.confirm`.
 
-The package provides a default confirmation page for both local and RP-initiated logout. To customize the
-RP-initiated confirmation page, register a view:
+The package provides a default confirmation page for both local and RP-initiated logout. Local logout always renders
+`identity::logout-confirm`; publish it with `php artisan vendor:publish --tag=identity-views` to restyle it. To customize
+the RP-initiated confirmation page, register a view:
 
 ```php
 // AppServiceProvider::boot()

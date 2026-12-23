@@ -86,8 +86,7 @@ class AuthorizationController extends PassportAuthorizationController
             : null;
         $maxAge = $context instanceof AuthRequestContext ? $this->effectiveMaxAge($context, $client) : null;
         $requiresLogin = $prompt->contains('login') || $maxAge === 0;
-        $stale = $maxAge !== null && (! $authTime instanceof DateTimeImmutable
-            || ($maxAge !== 0 && Date::now()->getTimestamp() - $authTime->getTimestamp() > $maxAge));
+        $stale = $this->isStale($maxAge, $authTime);
 
         if ($silent && ($stale || $requiresLogin)) {
             throw OAuthServerException::loginRequired($authRequest);
@@ -157,6 +156,7 @@ class AuthorizationController extends PassportAuthorizationController
         ]);
     }
 
+    // Only reuse consent from grants of the issuer's provider.
     protected function hasGrantedScopes(Authenticatable $user, Client $client, array $scopes): bool
     {
         $scopeIds = array_column($scopes, 'id');
@@ -172,6 +172,19 @@ class AuthorizationController extends PassportAuthorizationController
         $this->userProvider->constrainRecords($tokens);
 
         return collect($scopeIds)->diff($tokens->pluck('scopes')->flatten())->isEmpty();
+    }
+
+    private function isStale(?int $maxAge, ?DateTimeImmutable $authTime): bool
+    {
+        if ($maxAge === null) {
+            return false;
+        }
+
+        if (! $authTime instanceof DateTimeImmutable) {
+            return true;
+        }
+
+        return $maxAge !== 0 && Date::now()->getTimestamp() - $authTime->getTimestamp() > $maxAge;
     }
 
     private function effectiveMaxAge(AuthRequestContext $context, Client $client): ?int

@@ -5,7 +5,7 @@ namespace Mindtwo\LaravelIdentity\Tests\Feature;
 use Illuminate\Support\ServiceProvider;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
 
-class PublishTagsTest extends TestCase
+final class PublishTagsTest extends TestCase
 {
     public function test_documented_publish_tags_are_registered(): void
     {
@@ -16,5 +16,6 @@ class PublishTagsTest extends TestCase
         // stay in sync or `vendor:publish` fails with "Unable to locate resources".
         $this->assertContains('identity-config', $groups);
         $this->assertContains('identity-migrations', $groups);
+        $this->assertContains('identity-views', $groups);
     }
 }

@@ -61,6 +61,7 @@ class IdTokenResponseType extends BearerTokenResponse
 
         $nonceData = $this->nonceStore->currentAuthCodeContext();
 
+        // Our access token repository already checked this; custom repositories reach it only after saving the tokens.
         if ($client === null || ! $this->userProvider->acceptsClient($client)
             || ! $this->userProvider->acceptsProvider($this->nonceStore->currentGrantProvider())) {
             throw OAuthServerException::invalidGrant('The grant is not associated with the issuer user provider.');
