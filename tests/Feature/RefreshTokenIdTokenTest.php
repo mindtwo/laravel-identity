@@ -18,7 +18,6 @@ use Mindtwo\LaravelIdentity\Session\OidcSession;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestClient;
 use Mindtwo\LaravelIdentity\Tests\Fixtures\TestUser;
 use Mindtwo\LaravelIdentity\Tests\TestCase;
-use PHPUnit\Framework\Attributes\TestWith;
 
 final class RefreshTokenIdTokenTest extends TestCase
 {
@@ -77,42 +76,23 @@ final class RefreshTokenIdTokenTest extends TestCase
             ->assertJsonPath('error', 'invalid_grant');
     }
 
-    #[TestWith([false])]
-    #[TestWith([true])]
-    public function test_logout_revokes_grants_without_binding_the_full_session_history(bool $separateSessions): void
+    public function test_logout_revokes_grants_without_binding_the_full_session_history(): void
     {
         [$client, $initial, $user] = $this->signIn('openid profile');
         $this->refresh($client, $initial->json('refresh_token'), 'profile')->assertOk();
         $session = OidcSession::query()->sole()->getAttributes();
+        OidcSession::query()->insert(array_map(
+            fn (int $number): array => array_replace($session, [
+                'id' => sprintf('00000000-0000-4000-8000-%012x', $number),
+            ]),
+            range(1, 510),
+        ));
 
-        try {
-            if ($separateSessions) {
-                config([
-                    'passport.connection' => 'testing',
-                    'database.connections.sessions' => config('database.connections.testing'),
-                    'database.default' => 'sessions',
-                ]);
-                $migrations = __DIR__.'/../../database/migrations';
-                (require $migrations.'/create_oidc_sessions_table.php.stub')->up();
-                (require $migrations.'/record_oidc_provider_on_grants_and_sessions.php.stub')->up();
-                OidcSession::query()->insert($session);
-            }
+        DB::connection('testing')->beforeExecuting(function (string $query, array $bindings): void {
+            $this->assertLessThanOrEqual(505, count($bindings), $query);
+        });
 
-            OidcSession::query()->insert(array_map(
-                fn (int $number): array => array_replace($session, [
-                    'id' => sprintf('00000000-0000-4000-8000-%012x', $number),
-                ]),
-                range(1, 510),
-            ));
-
-            DB::connection('testing')->beforeExecuting(function (string $query, array $bindings): void {
-                $this->assertLessThanOrEqual(505, count($bindings), $query);
-            });
-
-            $this->app->make(RevokeOidcTokensOnLogout::class)->handle(new UserLoggedOut($user, null));
-        } finally {
-            config(['database.default' => 'testing']);
-        }
+        $this->app->make(RevokeOidcTokensOnLogout::class)->handle(new UserLoggedOut($user, null));
 
         $this->assertFalse(Passport::token()->newQuery()->where('revoked', false)->exists());
         $this->assertFalse(Passport::refreshToken()->newQuery()->where('revoked', false)->exists());

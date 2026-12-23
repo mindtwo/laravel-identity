@@ -96,8 +96,13 @@ php artisan vendor:publish --tag=identity-config
 - If you replaced Passport's `ApproveAuthorizationController`, extend
   `Mindtwo\LaravelIdentity\Http\Controllers\ApproveAuthorizationController` instead. Otherwise `openid` sign-ins that go
   through the consent screen fail.
+- **`oidc_sessions` now uses Passport's database connection** (`passport.connection`). If you set
+  `PASSPORT_CONNECTION` to a different connection than your default, move the `oidc_sessions` table to that connection.
+  An empty table with the same schema also works: sessions started before the upgrade then miss front-channel and
+  hint-based logout.
 - If you bind a custom `AccessTokenRepository`, extend `Mindtwo\LaravelIdentity\Bridge\AccessTokenRepository`. With Passport's
-  own class, a missing context is only detected after the tokens have been saved.
+  own class, a missing context is only detected after the tokens have been saved, and the opt-in logout revocation
+  misses its access tokens.
 
 ### User providers
 

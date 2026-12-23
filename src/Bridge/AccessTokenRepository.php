@@ -4,6 +4,7 @@ namespace Mindtwo\LaravelIdentity\Bridge;
 
 use Illuminate\Contracts\Events\Dispatcher;
 use Laravel\Passport\Bridge\AccessTokenRepository as PassportAccessTokenRepository;
+use Laravel\Passport\Passport;
 use League\OAuth2\Server\Entities\AccessTokenEntityInterface;
 use League\OAuth2\Server\Entities\ScopeEntityInterface;
 use League\OAuth2\Server\Exception\OAuthServerException;
@@ -22,10 +23,12 @@ class AccessTokenRepository extends PassportAccessTokenRepository
 
     public function persistNewAccessToken(AccessTokenEntityInterface $accessTokenEntity): void
     {
-        if (array_any(
+        $openid = array_any(
             $accessTokenEntity->getScopes(),
             fn (ScopeEntityInterface $scope): bool => $scope->getIdentifier() === 'openid',
-        )) {
+        );
+
+        if ($openid) {
             // League has finished validating the exchange, including PKCE, before writing tokens here.
             $this->nonceStore->captureAuthCodeContext();
 
@@ -36,5 +39,13 @@ class AccessTokenRepository extends PassportAccessTokenRepository
         }
 
         parent::persistNewAccessToken($accessTokenEntity);
+
+        // Downscoped refreshes of an OIDC grant drop `openid`, but still belong to the issuer's grant.
+        if ($accessTokenEntity->getUserIdentifier() !== null
+            && ($openid || $this->nonceStore->currentGrantProvider() !== null)) {
+            Passport::token()->newQuery()
+                ->whereKey($accessTokenEntity->getIdentifier())
+                ->update(['oidc_provider' => $this->userProvider->name()]);
+        }
     }
 }

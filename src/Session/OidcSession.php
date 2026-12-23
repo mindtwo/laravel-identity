@@ -38,4 +38,10 @@ class OidcSession extends Model
         'last_seen_at' => 'datetime',
         'revoked_at' => 'datetime',
     ];
+
+    public function getConnectionName(): ?string
+    {
+        // Refresh tokens reference these rows, so keep them on Passport's connection.
+        return parent::getConnectionName() ?? config('passport.connection');
+    }
 }

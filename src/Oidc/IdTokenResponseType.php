@@ -73,9 +73,6 @@ class IdTokenResponseType extends BearerTokenResponse
         }
 
         $provider = $this->userProvider->name();
-        Passport::token()->newQuery()
-            ->whereKey($accessToken->getIdentifier())
-            ->update(['oidc_provider' => $provider]);
 
         if ($nonceData !== null) {
             // Authorization code grant: nonce, sid and auth_time were bound to the code.
