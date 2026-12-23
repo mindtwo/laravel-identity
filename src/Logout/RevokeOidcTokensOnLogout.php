@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelIdentity\Logout;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Laravel\Passport\Passport;
 use Mindtwo\LaravelIdentity\Contracts\LogoutEventListener;
 use Mindtwo\LaravelIdentity\Events\UserLoggedOut;
@@ -32,10 +33,17 @@ final readonly class RevokeOidcTokensOnLogout implements LogoutEventListener
         $this->userProvider->constrainRecords($refresh);
 
         $token->getConnection()->transaction(function () use ($access, $sessions, $refresh, $token): void {
+            $this->revoke((clone $refresh)->whereIn(
+                'access_token_id',
+                (clone $access)->select($token->getKeyName()),
+            ));
+
             // Refresh tokens can outlive a purged access token, so the session also links them to the user.
-            $this->revoke((clone $refresh)->where(fn (Builder $query) => $query
-                ->whereIn('access_token_id', (clone $access)->select($token->getKeyName()))
-                ->orWhereIn('oidc_session_id', $sessions->select('id'))));
+            // Not a subquery: PostgreSQL can't compare the string oidc_session_id with the uuid id.
+            $sessions->select('id')->chunkById(500, function (Collection $chunk) use ($refresh): void {
+                $this->revoke((clone $refresh)->whereIn('oidc_session_id', $chunk->modelKeys()));
+            });
+
             $this->revoke($access);
         });
     }

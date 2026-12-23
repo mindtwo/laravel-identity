@@ -167,6 +167,10 @@ final class IntrospectionEndpointTest extends TestCase
 
     public function test_a_legacy_client_id_can_still_authenticate(): void
     {
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $this->markTestSkipped("Passport's current migration creates a uuid column, which can't hold a legacy ID.");
+        }
+
         $usesUuids = Passport::$clientUuids;
         Passport::$clientUuids = false;
 
